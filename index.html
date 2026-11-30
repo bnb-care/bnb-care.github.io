@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-120';
+const APP_BUILD = '1102-121';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -4618,8 +4618,18 @@ async function openHistorySheet(){
   try{ doc = await window.storage.rawDoc(key); }catch(e){}
   if(!doc){ root.querySelector('.sheet').innerHTML='<h2>🕘 수정 기록</h2><div class="empty">기록을 불러오지 못했어.</div><div class="sheet-actions"><button class="cancel-btn" id="hx">닫기</button></div>'; root.querySelector('#hx').onclick=()=>root.remove(); return; }
   const hist = Array.isArray(doc.hist) ? doc.hist : [];
-  const row = (label, v, by, at, idx)=> '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line,#eee);font-size:13px;"><div><b>'+label+'</b> · '+esc(histSummary(v))+'<br><span style="color:var(--ink-soft);font-size:12px;">'+esc((by||'').split('@')[0])+' · '+fmtWhen(at)+'</span></div>'+(idx>=0?'<button class="pill-btn" data-restore="'+idx+'">되돌리기</button>':'')+'</div>';
-  root.querySelector('.sheet').innerHTML = '<h2>🕘 '+esc(ds)+' 수정 기록</h2><div style="font-size:12px;color:var(--ink-soft);margin-bottom:6px;">되돌려도 지금 내용은 기록에 남아. 최근 10번까지 보관돼.</div>'
+  const hIds = v=>{ try{ return JSON.parse(v).propertyIds || []; }catch(e){ return []; } };
+  const hNm = id=> ((typeof propById==='function' && propById(id)) || {}).name || '(지운 숙소)';
+  const vers = [doc.value].concat(hist.map(h=>h.value));
+  const hDiff = i=>{
+    if(i+1 >= vers.length) return '<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">(이보다 오래된 기록 없음 · 이때 이미 있던 숙소: '+esc(hIds(vers[i]).map(hNm).join(', ')||'없음')+')</div>';
+    const a = new Set(hIds(vers[i+1])), b = new Set(hIds(vers[i]));
+    const add=[...b].filter(x=>!a.has(x)).map(hNm), del=[...a].filter(x=>!b.has(x)).map(hNm);
+    if(!add.length && !del.length) return '<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">숙소 그대로 · 카드 내용만 바뀜</div>';
+    return '<div style="font-size:12px;margin-top:3px;">'+(add.length?'<span style="color:#1a7f37;">➕ '+esc(add.join(', '))+'</span> ':'')+(del.length?'<span style="color:#c62828;">➖ '+esc(del.join(', '))+'</span>':'')+'</div>';
+  };
+  const row = (label, v, by, at, idx)=> '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line,#eee);font-size:13px;"><div><b>'+label+'</b> · '+esc(histSummary(v))+'<br><span style="color:var(--ink-soft);font-size:12px;">'+esc((by||'').split('@')[0])+' · '+fmtWhen(at)+'</span>'+hDiff(idx+1)+'</div>'+(idx>=0?'<button class="pill-btn" data-restore="'+idx+'">되돌리기</button>':'')+'</div>';
+  root.querySelector('.sheet').innerHTML = '<h2>🕘 '+esc(ds)+' 수정 기록</h2><div style="font-size:12px;color:var(--ink-soft);margin-bottom:6px;">되돌려도 지금 내용은 기록에 남아. 최근 10번까지 보관돼.<br>➕ 추가 · ➖ 삭제는 바로 아래(이전) 버전과 비교한 거야.</div>'
     + row('현재', doc.value, doc.by, doc.updatedAt, -1)
     + (hist.length ? hist.map((h,i)=>row('이전 '+(i+1), h.value, h.by, h.at, i)).join('') : '<div class="empty" style="padding:12px 0;">이전 버전이 아직 없어.<br>(이 업데이트 이후 수정부터 쌓여)</div>')
     + '<div class="sheet-actions"><button class="cancel-btn" id="hx">닫기</button></div>';
