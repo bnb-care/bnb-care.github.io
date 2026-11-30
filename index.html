@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-115';
+const APP_BUILD = '1102-118';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -524,7 +524,7 @@ const isAdmin = () => !CLOUD_ENABLED || !!(cloud && cloud.user && ADMIN_EMAILS.i
 
 // 공유되는 데이터(숙소, 직원, 날짜별 일정, 보고기록)만 서버에 저장. 나머지(시급, 출퇴근, 카카오키 등)는 이 폰에만 저장
 // 연동 설정도 회사 서버에 (예전엔 기기에만 저장돼서 다른 폰에서 못 읽었음 → 기기에 남은 값은 처음 읽을 때 서버로 옮김)
-const SYNC_SHARED_KEYS = ['ext:hostapp','ext:sent','ext:acklog','ical:cfg'];
+const SYNC_SHARED_KEYS = ['ext:hostapp','ext:sent','ext:acklog','ical:cfg','supply:list','supply:custom'];
 const isSharedKey = k => CLOUD_ENABLED && (k==='properties:list' || k==='staff:list' || k==='report-log:list' || k.startsWith('today:') || k.startsWith('actlog:') || SYNC_SHARED_KEYS.includes(k));
 const localStore = {
   async get(key){ const raw = localStorage.getItem(key); return (raw===null||raw===undefined) ? null : { key, value: raw }; },
@@ -4830,7 +4830,8 @@ function renderToday(){
     if(!isAdmin()) return renderScheduleCalendar() + `<div class="empty">${renderDateLabel()}<br>아직 등록된 일정이 없어.</div>`;
     return (activeStaff().length ? '<button class="pill-btn" id="openSend" style="width:100%;margin-bottom:10px;">🌙 직원에게 일정 없음 알리기</button>' : '') + renderPickerBody('create');
   }
-  return renderScheduleCalendar() + renderTomorrowLaundry() + renderDryBanner() + (isAdmin() ? renderMorningBanner() : '') + renderScheduleCards() + (isAdmin() && CLOUD_ENABLED ? '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0 4px;"><button class="pill-btn" id="histBtn">🕘 수정 기록</button></div>' : '');
+  supplyLoad(false);
+  return renderScheduleCalendar() + renderSupplyPanel() + renderTomorrowLaundry() + renderDryBanner() + (isAdmin() ? renderMorningBanner() : '') + renderScheduleCards() + (isAdmin() && CLOUD_ENABLED ? '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0 4px;"><button class="pill-btn" id="histBtn">🕘 수정 기록</button></div>' : '');
 }
 
 // 당일 체크인(🔴)은 항상 맨 위로 (그 안에서는 저장된 순서 유지)
@@ -4882,6 +4883,150 @@ function buildTmrLaundryReport(){
   if(chk){ const x = new Date(chk.at); lines.push(''); lines.push('확인: '+(chk.by||'')+' '+String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0')); }
   return lines.join('\n');
 }
+// ===== 🧴 비품 부족 보고 =====
+// kv 'supply:list' = [{ id, pid, item, by, at, status:'open'|'done', doneBy, doneAt }] — 직원은 카드에서 보고, 관리자는 오늘 탭 위에서 채움 처리·대표님께 전달
+const SUPPLY_KEY = 'supply:list';
+const SUPPLY_DEFAULTS = ['휴지','물티슈','샴푸','린스','바디워시','핸드워시','주방세제','수세미','쓰레기봉투','음식물봉투','세탁세제','섬유유연제','칫솔·치약','생수','커피·차','슬리퍼','전구','드라이기'];
+const supplyMe = ()=> (cloud && cloud.user && cloud.user.email) ? cloud.user.email.split('@')[0] : '나';
+function supplyLoad(force){
+  const s = state.supply;
+  if(!force && s && Date.now() - s.t < 20000) return;
+  if(state._supplyBusy) return; state._supplyBusy = true;
+  window.storage.get(SUPPLY_KEY, false).then(x=>{
+    let list = []; try{ list = x && x.value ? (JSON.parse(x.value)||[]) : []; }catch(e){}
+    const changed = !s || JSON.stringify(s.list) !== JSON.stringify(list);
+    state.supply = { list, t: Date.now() };
+    if(changed && state.tab === 'today') safeRender();
+  }).catch(()=>{ if(!state.supply) state.supply = { list: [], t: Date.now() }; }).finally(()=>{ state._supplyBusy = false; });
+}
+async function supplyMutate(fn){
+  const x = await window.storage.get(SUPPLY_KEY, false);
+  let list = []; try{ list = x && x.value ? (JSON.parse(x.value)||[]) : []; }catch(e){}
+  list = fn(list) || list;
+  const cut = Date.now() - 30*864e5; // 채운 지 30일 지난 기록은 정리
+  list = list.filter(i=> i && (i.status !== 'done' || (i.doneAt||0) > cut));
+  await window.storage.set(SUPPLY_KEY, JSON.stringify(list), false);
+  state.supply = { list, t: Date.now() };
+  return list;
+}
+// 숙소별로 기타에 적었던 비품 → 다음부터 그 숙소 버튼으로 (kv 'supply:custom' = { 숙소id: [비품...] })
+const SUPPLY_CUSTOM_KEY = 'supply:custom';
+async function supplyCustomLoad(){ try{ const x = await window.storage.get(SUPPLY_CUSTOM_KEY, false); return x && x.value ? (JSON.parse(x.value)||{}) : {}; }catch(e){ return {}; } }
+// 숙소 목록: { curated:true, items } = 관리자가 숙소 수정에서 정한 목록만 / { curated:false, items } = 기본 18개 + 기타로 적었던 것
+function supplyItemsFor(pid, all){
+  const v = (all||{})[pid];
+  if(v && !Array.isArray(v) && Array.isArray(v.list)) return { curated:true, items: v.list.slice() };
+  const extra = (Array.isArray(v) ? v : []).filter(t=> !SUPPLY_DEFAULTS.includes(t));
+  return { curated:false, items: SUPPLY_DEFAULTS.concat(extra), extra };
+}
+async function supplyCustomEdit(pid, fn){ // 기타로 적은 것 더하기·빼기 (정한 목록이면 그 목록에, 아니면 추가 목록에)
+  const all = await supplyCustomLoad();
+  const v = all[pid];
+  if(v && !Array.isArray(v) && Array.isArray(v.list)){ all[pid] = { list: (fn(v.list.slice()) || v.list).slice(0, 60) }; }
+  else { const cur = Array.isArray(v) ? v : []; const next = fn(cur.slice()) || cur; if(next.length) all[pid] = next.slice(0, 30); else delete all[pid]; }
+  await window.storage.set(SUPPLY_CUSTOM_KEY, JSON.stringify(all), false);
+  state.supplyCustom = all; state.supplyCustomAt = Date.now();
+  return all[pid];
+}
+async function supplySetList(pid, list){ // 숙소 수정에서 목록 정하기 (기본과 똑같으면 정하지 않은 상태로)
+  const all = await supplyCustomLoad();
+  const same = list.length === SUPPLY_DEFAULTS.length && list.every((t,i)=> t === SUPPLY_DEFAULTS[i]);
+  if(same) delete all[pid]; else all[pid] = { list: list.slice(0, 60) };
+  await window.storage.set(SUPPLY_CUSTOM_KEY, JSON.stringify(all), false);
+  state.supplyCustom = all; state.supplyCustomAt = Date.now();
+}
+function supplyOpenFor(pid){ return ((state.supply && state.supply.list) || []).filter(i=> i.pid === pid && i.status !== 'done'); }
+const supplyHm = t=>{ const x = new Date(t); return (x.getMonth()+1)+'/'+x.getDate()+' '+String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0'); };
+// 카드 안 줄
+function supplyCardRow(pid){
+  const open = supplyOpenFor(pid);
+  const chips = open.map(i=>`<span class="tag" style="margin:0 4px 4px 0;display:inline-flex;align-items:center;gap:4px;color:var(--clay);border-color:var(--clay);">${esc(i.item)}${(isAdmin() || i.by===supplyMe()) ? `<button data-supply-done="${esc(i.id)}" title="${isAdmin()?'채웠어 (목록에서 빼기)':'내 보고 취소'}" style="border:none;background:transparent;padding:0 0 0 2px;font-size:12px;color:var(--ink-soft);cursor:pointer;">✕</button>`:''}</span>`).join('');
+  return `<div class="notes-row" style="align-items:flex-start;"><span class="pw-icon">🧴</span><div style="flex:1;min-width:0;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;">${chips || '<span style="font-size:13px;color:var(--ink-soft);margin-bottom:4px;">부족한 비품 없음</span>'}</div>
+    <button class="pill-btn" data-supply-add="${esc(pid)}" style="margin-top:2px;">+ 비품 부족 보고</button></div></div>`;
+}
+// 카드 머리에 보이는 짧은 줄
+function supplyHeadNote(pid, ml){
+  const open = supplyOpenFor(pid); if(!open.length) return '';
+  return `<div class="head-note" style="margin-top:3px;margin-left:${ml}px;color:var(--clay);">🧴 부족: ${esc(open.map(i=>i.item).join(', '))}</div>`;
+}
+// 보고 창
+async function openSupplySheet(pid){
+  const p = propById(pid); if(!p) return;
+  const already = new Set(supplyOpenFor(pid).map(i=>i.item));
+  const pick = new Set();
+  let si = supplyItemsFor(pid, await supplyCustomLoad());
+  let custom = si.curated ? [] : si.extra;
+  const base = si.curated ? si.items : SUPPLY_DEFAULTS;
+  const root = document.createElement('div'); root.className = 'overlay'; root.id = 'overlaySup';
+  const draw = ()=>{
+    root.innerHTML = `<div class="sheet" style="max-height:88vh;overflow:auto;"><h2>🧴 비품 부족 · ${esc(p.name)}</h2>
+      <div class="sf-hint">부족한 걸 눌러서 고르고 [보고]를 눌러줘. 이미 보고된 건 회색이야.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;">${base.map(t=>{ const was = already.has(t), on = pick.has(t);
+        return `<button class="ps-chip ${on?'on':''}" data-sp="${esc(t)}" ${was?'disabled':''} style="font-size:14px;padding:6px 10px;${was?'opacity:.45;':''}">${esc(t)}${was?' ✓':''}</button>`; }).join('')}</div>
+      ${custom.length ? `<div style="font-size:12.5px;font-weight:700;margin:10px 0 4px;">🏠 이 숙소 비품</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">${custom.map(t=>{ const was = already.has(t), on = pick.has(t);
+        return `<span style="display:inline-flex;align-items:center;gap:2px;"><button class="ps-chip ${on?'on':''}" data-sp="${esc(t)}" ${was?'disabled':''} style="font-size:14px;padding:6px 10px;${was?'opacity:.45;':''}">${esc(t)}${was?' ✓':''}</button>${isAdmin()?`<button data-sp-del="${esc(t)}" title="이 숙소 목록에서 빼기" style="border:none;background:transparent;color:var(--ink-soft);font-size:13px;padding:2px 4px;cursor:pointer;">✕</button>`:''}</span>`; }).join('')}</div>` : ''}
+      <div class="field"><label>기타 (직접 적기 · 쉼표로 여러 개 · 적은 건 다음부터 이 숙소 버튼으로 생겨)</label><input id="sp_etc" placeholder="예: 캡슐커피, 리모컨 건전지"></div>
+      <div class="sheet-actions"><button class="cancel-btn" id="sp_x">취소</button><button class="save-btn" id="sp_ok">보고</button></div></div>`;
+    root.querySelectorAll('[data-sp]').forEach(b=> b.onclick = ()=>{ const t = b.dataset.sp; if(pick.has(t)) pick.delete(t); else pick.add(t); const keep = root.querySelector('#sp_etc').value; draw(); root.querySelector('#sp_etc').value = keep; });
+    root.querySelector('#sp_x').onclick = ()=> root.remove();
+    root.querySelectorAll('[data-sp-del]').forEach(b=> b.onclick = async ()=>{ const t = b.dataset.spDel; if(!confirm(`'${t}'을(를) ${p.name} 비품 목록에서 뺄까?`)) return; const keep = root.querySelector('#sp_etc').value; try{ await supplyCustomEdit(pid, l=> l.filter(x=> x!==t)); custom = custom.filter(x=> x!==t); pick.delete(t); }catch(e){ alert('저장에 실패했어.'); } draw(); root.querySelector('#sp_etc').value = keep; });
+    root.querySelector('#sp_ok').onclick = async ()=>{
+      const etc = root.querySelector('#sp_etc').value.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
+      const items = [...pick, ...etc].filter(t=> !already.has(t));
+      if(!items.length){ alert('부족한 비품을 골라줘.'); return; }
+      const b = root.querySelector('#sp_ok'); b.disabled = true; b.textContent = '보내는 중…';
+      try{
+        const me = supplyMe(), now = Date.now();
+        const newCustom = etc.filter(t=> !base.includes(t) && !custom.includes(t));
+        if(newCustom.length){ try{ await supplyCustomEdit(pid, l=>{ newCustom.forEach(t=>{ if(!l.includes(t)) l.push(t); }); return l; }); }catch(e){} }
+        await supplyMutate(list=>{ items.forEach((t,k)=>{ if(!list.some(i=> i.pid===pid && i.item===t && i.status!=='done')) list.push({ id: 'sp'+now.toString(36)+k+Math.random().toString(36).slice(2,5), pid, item: t, by: me, at: now, status: 'open' }); }); return list; });
+        root.remove(); miniToast('🧴 '+items.length+'개 보고했어'); render();
+      }catch(e){ b.disabled = false; b.textContent = '보고'; alert('저장에 실패했어. 인터넷 연결을 확인해줘.'); }
+    };
+  };
+  draw(); document.body.appendChild(root);
+  root.onclick = (ev)=>{ if(ev.target===root) root.remove(); };
+}
+// 관리자: 오늘 탭 위 모아 보기
+function renderSupplyPanel(){
+  if(!isAdmin()) return '';
+  supplyLoad(false);
+  const list = ((state.supply && state.supply.list) || []).filter(i=> i.status !== 'done' && propById(i.pid));
+  if(!list.length) return '';
+  const by = {}; list.forEach(i=>{ (by[i.pid] = by[i.pid] || []).push(i); });
+  const pids = Object.keys(by).sort((a,b)=> (propById(a).name||'').localeCompare(propById(b).name||''));
+  if(state.supOpen === undefined){ try{ state.supOpen = localStorage.getItem('pref:supOpen')==='1'; }catch(e){ state.supOpen = false; } }
+  const open = !!state.supOpen;
+  const rows = !open ? '' : pids.map(pid=>`<div style="padding:8px 0;border-top:1px solid var(--paper-line);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b style="font-size:13.5px;">${esc(propById(pid).name)}</b><button class="pill-btn" data-supply-msg="${esc(pid)}" style="flex-shrink:0;font-size:12px;">📤 대표님께</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${by[pid].map(i=>`<span class="tag" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;" title="${esc(i.by)} ${supplyHm(i.at)}">${esc(i.item)} <span style="font-size:11px;color:var(--ink-soft);">${esc(i.by)} ${supplyHm(i.at)}</span><button class="pill-btn" data-supply-done="${esc(i.id)}" style="font-size:11.5px;padding:2px 8px;">채움 ✓</button></span>`).join('')}</div></div>`).join('');
+  return `<div class="prop-card open" style="margin-bottom:10px;border-color:var(--clay);"><div style="padding:${open?'10px 12px':'8px 12px'};">
+    <div data-supply-toggle="1" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-weight:700;font-size:14px;"><span>🧴 비품 부족 <span style="color:var(--clay);">${pids.length}곳 · ${list.length}개</span></span><span style="color:var(--ink-soft);font-size:12px;">${open?'▲':'▼'}</span></div>
+    ${rows}
+  </div></div>`;
+}
+function supplyBind(){
+  document.querySelectorAll('[data-supply-add]').forEach(el=> el.onclick = (ev)=>{ ev.stopPropagation(); openSupplySheet(el.dataset.supplyAdd); });
+  document.querySelectorAll('[data-supply-toggle]').forEach(el=> el.onclick = ()=>{ state.supOpen = !state.supOpen; try{ localStorage.setItem('pref:supOpen', state.supOpen?'1':'0'); }catch(e){} render(); });
+  document.querySelectorAll('[data-supply-done]').forEach(el=> el.onclick = async (ev)=>{
+    ev.stopPropagation();
+    const id = el.dataset.supplyDone, it = ((state.supply&&state.supply.list)||[]).find(i=>i.id===id); if(!it) return;
+    const mine = it.by === supplyMe();
+    if(!isAdmin() && !mine) return;
+    if(!confirm(isAdmin() ? `'${it.item}' 채웠어? 목록에서 뺄게.` : `'${it.item}' 보고를 취소할까?`)) return;
+    try{ await supplyMutate(list=>{ const x = list.find(i=>i.id===id); if(x){ if(isAdmin()){ x.status='done'; x.doneBy=supplyMe(); x.doneAt=Date.now(); } else return list.filter(i=>i.id!==id); } return list; }); render(); }
+    catch(e){ alert('저장에 실패했어.'); }
+  });
+  document.querySelectorAll('[data-supply-msg]').forEach(el=> el.onclick = async (ev)=>{
+    ev.stopPropagation();
+    const pid = el.dataset.supplyMsg, p = propById(pid); const items = supplyOpenFor(pid).map(i=>i.item);
+    if(!p || !items.length) return;
+    await shareOrCopy(`대표님 안녕하세요, BNB CARE입니다.\n${p.name} 비품이 부족해서 알려드려요.\n\n· ${items.join('\n· ')}\n\n채워주시거나 저희가 구매해서 채울지 말씀 부탁드립니다. 감사합니다!`);
+  });
+}
+
 function renderTomorrowLaundry(){
   const ds = state.selectedDate; if(!ds || ds !== todayStr()) return '';
   const tl = state.tmrLaundry;
@@ -5006,7 +5151,7 @@ function renderScheduleCards(){
               ${assignedSt ? `<span class="worker-badge" style="flex-shrink:0;">${esc(assignedSt.name)}${(()=>{ const l=staffAssignedProps(assignedSt.id); const k=l.indexOf(id); return (l.length>1 && k>=0) ? ' <span class="wk-no">'+(k+1)+'</span>' : ''; })()}</span>` : ''}
             </div>
             <div style="margin-top:3px;margin-left:${ids.length>=10?23:13}px;"><span class="qchk">${isAdmin() ? `<button class="qb ${isPriority?'on':''}" data-stop-toggle="1" data-toggle-priority="${id}" title="당일체크인">🔴</button>` : ''}${tasks.map((t,i)=>`<button class="qb ${t.done?'on':''}" data-stop-toggle="1" data-task="${id}:${i}" title="${esc(t.text)}">${taskIcon(t.text)}</button>`).join('')}${conditionTask ? `<button class="qb ${conditionDone?'on':''}" data-stop-toggle="1" ${conditionDone?`data-report="${id}"`:''} title="${conditionDone ? '완료 보고하기'+(lastReportFor(id)?' (최근 보고 '+formatSendTime(lastReportFor(id).ts)+')':'') : '컨디션 체크를 마치면 보고할 수 있어'}">📨</button>` : ''}</span></div>
-            ${(state.todayRecord.morningCheck||{})[id] ? `<div class="head-note" style="margin-top:3px;margin-left:${ids.length>=10?23:13}px;">🌅 내일 체크</div>` : ''}${dayNote ? `<div class="head-note" style="margin-top:3px;margin-left:${ids.length>=10?23:13}px;">📝 ${esc(dayNote)}</div>` : ''}
+            ${(state.todayRecord.morningCheck||{})[id] ? `<div class="head-note" style="margin-top:3px;margin-left:${ids.length>=10?23:13}px;">🌅 내일 체크</div>` : ''}${dayNote ? `<div class="head-note" style="margin-top:3px;margin-left:${ids.length>=10?23:13}px;">📝 ${esc(dayNote)}</div>` : ''}${supplyHeadNote(id, ids.length>=10?23:13)}
           </div>
           <a href="${kakaoMapUrl(p.address)}" target="_blank" rel="noopener" data-stop-toggle="1" class="nav-icon-btn">🧭</a>
           ${isAdmin() ? `<div class="drag-handle" data-drag="${id}" data-stop-toggle="1" title="누른 채로 끌어서 순서 바꾸기"><i></i></div>` : ''}
@@ -5044,6 +5189,7 @@ function renderScheduleCards(){
             <span class="pw-icon">📝</span>
             <textarea class="day-note" data-daynote="${id}" ${isAdmin()?'':'readonly'} placeholder="오늘 특이사항 (예: 5시체크인, 비번변경)">${esc(dayNote)}</textarea>
           </div>
+          ${supplyCardRow(id)}
           ${p.parkingUrl ? `
           <div class="pw-row">
             <span class="pw-icon">🚗</span>
@@ -5364,6 +5510,7 @@ function exportWorkLogCSV(){
 }
 
 function openEditSheet(prop){
+  if(isAdmin() && (!state.supplyCustomAt || Date.now() - state.supplyCustomAt > 10000)){ supplyCustomLoad().then(d=>{ state.supplyCustom = d; state.supplyCustomAt = Date.now(); openEditSheet(prop); }); return; }
   if(isAdmin() && !state.icalCfg){ icalLoadCfg().then(c=>{ state.icalCfg = c; openEditSheet(prop); }).catch(()=>{ state.icalCfg = { links:{} }; openEditSheet(prop); }); return; }
   state.editing = prop ? {...prop} : {id:null,name:'',owner:'',phone:'',address:'',password:'',out:'',in:'',rooms:'',beds:'',notes:'',parkingUrl:'',parkingId:'',parkingPw:'',alwaysPriority:false};
   const e = state.editing;
@@ -5400,6 +5547,10 @@ function openEditSheet(prop){
       <div class="field-grid">
         <div class="field"><label>기본 작은수건 (비우면 안 적음)</label><input id="f_towelS" inputmode="numeric" value="${esc(String(e.towelS??''))}"></div>
         <div class="field"><label>기본 큰수건</label><input id="f_towelB" inputmode="numeric" value="${esc(String(e.towelB??''))}"></div>
+      </div>
+      <div class="field"><label>🧴 이 숙소 비품 목록 <span style="font-weight:400;color:var(--ink-soft);">(직원 보고 버튼 · 눌러서 켜고 끄기)</span></label>
+        <div id="f_sup" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        <div style="display:flex;gap:6px;margin-top:8px;"><input id="f_sup_add" placeholder="추가할 비품 (예: 캡슐커피)" style="flex:1;min-width:0;"><button class="pill-btn" id="f_sup_addbtn" type="button" style="flex-shrink:0;">추가</button></div>
       </div>` : ''}
       <div style="font-size:12px;color:var(--ink-soft);margin:6px 0;">체크할 항목·수거만 설정은 오늘탭 숙소 카드의 ⚙️ 에서 바꿔.</div>
       <label class="picker-row" style="margin-top:4px;">
@@ -5414,6 +5565,17 @@ function openEditSheet(prop){
   `;
   document.body.appendChild(root);
   document.querySelectorAll('[data-pay-preset]').forEach(b=> b.onclick = ()=>{ document.getElementById('f_payRate').value = b.dataset.payPreset; });
+  // 🧴 비품 목록 편집
+  const supBox = document.getElementById('f_sup');
+  const sup0 = supBox ? supplyItemsFor(e.id||'', state.supplyCustom||{}).items : [];
+  const supAll = SUPPLY_DEFAULTS.concat(sup0.filter(t=> !SUPPLY_DEFAULTS.includes(t)));
+  const supOn = new Set(sup0);
+  const supDraw = ()=>{ if(!supBox) return; supBox.innerHTML = supAll.map(t=>`<button type="button" class="ps-chip ${supOn.has(t)?'on':''}" data-supe="${esc(t)}" style="font-size:13.5px;padding:5px 10px;${supOn.has(t)?'':'opacity:.5;text-decoration:line-through;'}">${esc(t)}</button>`).join('');
+    supBox.querySelectorAll('[data-supe]').forEach(b=> b.onclick = ()=>{ const t = b.dataset.supe; if(supOn.has(t)) supOn.delete(t); else supOn.add(t); supDraw(); }); };
+  supDraw();
+  { const ab = document.getElementById('f_sup_addbtn'), ai = document.getElementById('f_sup_add');
+    if(ab && ai){ const add = ()=>{ ai.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean).forEach(t=>{ if(!supAll.includes(t)) supAll.push(t); supOn.add(t); }); ai.value = ''; supDraw(); };
+      ab.onclick = add; ai.onkeydown = (ev)=>{ if(ev.key==='Enter'){ ev.preventDefault(); add(); } }; } }
   document.getElementById('cancelEdit').onclick = ()=> root.remove();
   document.getElementById('saveEdit').onclick = async ()=>{
     const vals = {
@@ -5453,6 +5615,11 @@ function openEditSheet(prop){
       state.properties.push({id:newId, ...vals}); savedPid = newId;
     }
     const savedOk = await saveProperties();
+    if(supBox){ try{
+      { const ai = document.getElementById('f_sup_add'); if(ai && ai.value.trim()){ ai.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean).forEach(t=>{ if(!supAll.includes(t)) supAll.push(t); supOn.add(t); }); } }
+      const list = supAll.filter(t=> supOn.has(t));
+      if(list.join('\n') !== sup0.join('\n')) await supplySetList(savedPid, list);
+    }catch(err){ alert('비품 목록 저장에 실패했어.'); } }
     if(icalLinks){ try{
       const ic = await icalLoadCfg(); const before = (ic.links[savedPid]||[]).join('\n');
       if(icalLinks.length) ic.links[savedPid] = icalLinks; else delete ic.links[savedPid];
@@ -5898,6 +6065,7 @@ function attachHandlers(){
       await saveTodayRecord(); render();
     };
   });
+  supplyBind();
   document.querySelectorAll('[data-ps-toggle]').forEach(el=> el.onclick = (ev)=>{ ev.stopPropagation(); state.psOpen = state.psOpen || new Set(); const k=el.dataset.psToggle; if(state.psOpen.has(k)) state.psOpen.delete(k); else state.psOpen.add(k); render(); });
   const psSave = async (pid, patch)=>{
     const i = state.properties.findIndex(x=>x.id===pid); if(i<0) return;
