@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-119';
+const APP_BUILD = '1102-120';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -4548,7 +4548,7 @@ async function openChangeSheet(){
       out.push(e);
     });
     log = out; }
-  let tab = 'month', openYm = null;
+  let tab = 'month', openYm = null, q = '';
   const md = ds=> Number(ds.slice(5,7))+'/'+Number(ds.slice(8,10));
   const draw = ()=>{
     const seg = `<div style="display:flex;gap:6px;margin-bottom:10px;"><button class="pill-btn" data-ct="month" style="${tab==='month'?'background:var(--teal);color:#fff;':''}">월별</button><button class="pill-btn" data-ct="log" style="${tab==='log'?'background:var(--teal);color:#fff;':''}">변경 이력</button></div>`;
@@ -4570,11 +4570,17 @@ async function openChangeSheet(){
         return `<div data-cm="${ym}" style="padding:8px 0;border-bottom:1px solid var(--line,#eee);cursor:pointer;"><div style="display:flex;justify-content:space-between;align-items:center;"><b>${Number(ym.slice(5))}월${ym===(now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0'))?' <span style="font-size:11px;color:var(--ink-soft);">진행 중</span>':''}</b><span style="font-size:13px;">${m.total}건 · ${m.days}일 ${dtxt?'('+dtxt+')':''}</span></div>${det}</div>`;
       }).join('') + '<div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">월을 누르면 지난달보다 늘거나 줄어든 숙소가 나와.</div>' : '<div class="empty">일정 기록이 없어.</div>';
     } else {
-      body = log.length ? log.slice(0,80).map(e=>{ const t = new Date(e.t); const when = (t.getMonth()+1)+'/'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0'); return `<div style="padding:7px 0;border-bottom:1px solid var(--line,#eee);font-size:13px;"><span style="color:var(--ink-soft);font-size:12px;">${when}${e.u?' · '+esc(e.u):''}</span><br>${e.a==='m' ? esc(md(e.from))+' → '+esc(md(e.d))+' <b>'+esc(e.n)+'</b> <span style="color:var(--ink-soft);font-weight:700;">날짜 이동</span>' : esc(md(e.d))+' 일정에 <b>'+esc(e.n)+'</b> '}${e.a==='m'?'':e.a==='+'?'<span style="color:var(--teal);font-weight:700;">추가</span>':'<span style="color:var(--clay);font-weight:700;">삭제</span>'}</div>`; }).join('') : '<div class="empty" style="padding:14px 0;">아직 기록이 없어.<br>이 업데이트 이후에 숙소를 넣거나 빼면 여기에 쌓여.</div>';
+      const qq = (q||'').trim().replace(/\s+/g,'');
+      const hit = e=>{ if(!qq) return true; const nm = String(e.n||'').replace(/\s+/g,''); const dd = [e.d, e.from].filter(Boolean).map(md); return nm.includes(qq) || dd.includes(qq) || String(e.u||'')===qq; };
+      const shown = log.filter(hit);
+      body = '<input id="cq" value="'+esc(q||'')+'" placeholder="숙소·날짜로 찾기 (예: 1520, 12/1)" style="width:100%;margin:2px 0 8px;">'
+        + (qq ? '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:4px;">'+shown.length+'건 찾음 (지난달부터)</div>' : '')
+        + (shown.length ? shown.slice(0,300).map(e=>{ const t = new Date(e.t); const when = (t.getMonth()+1)+'/'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0'); return `<div style="padding:7px 0;border-bottom:1px solid var(--line,#eee);font-size:13px;"><span style="color:var(--ink-soft);font-size:12px;">${when}${e.u?' · '+esc(e.u):''}</span><br>${e.a==='m' ? esc(md(e.from))+' → '+esc(md(e.d))+' <b>'+esc(e.n)+'</b> <span style="color:var(--ink-soft);font-weight:700;">날짜 이동</span>' : esc(md(e.d))+' 일정에 <b>'+esc(e.n)+'</b> '}${e.a==='m'?'':e.a==='+'?'<span style="color:var(--teal);font-weight:700;">추가</span>':'<span style="color:var(--clay);font-weight:700;">삭제</span>'}</div>`; }).join('') : (qq ? '<div class="empty" style="padding:14px 0;">찾는 기록이 없어. (지난달 1일 이후 기록만 있어)</div>' : '<div class="empty" style="padding:14px 0;">아직 기록이 없어.<br>이 업데이트 이후에 숙소를 넣거나 빼면 여기에 쌓여.</div>'));
     }
     root.querySelector('.sheet').innerHTML = '<h2>📈 일정 변화</h2>'+seg+body+'<div class="sheet-actions"><button class="cancel-btn" id="cx">닫기</button></div>';
     root.querySelector('#cx').onclick = ()=>root.remove();
     root.querySelectorAll('[data-ct]').forEach(b=> b.onclick = ()=>{ tab = b.dataset.ct; draw(); });
+    { const ci = root.querySelector('#cq'); if(ci){ ci.oninput = ()=>{ q = ci.value; draw(); const c2 = root.querySelector('#cq'); if(c2){ c2.focus(); c2.setSelectionRange(c2.value.length, c2.value.length); } }; } }
     root.querySelectorAll('[data-cm]').forEach(b=> b.onclick = ()=>{ openYm = openYm===b.dataset.cm ? null : b.dataset.cm; draw(); });
   };
   draw();
