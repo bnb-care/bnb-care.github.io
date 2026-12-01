@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-129';
+const APP_BUILD = '1102-130';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -2669,8 +2669,10 @@ function workKindOf(rec, id){
   if(k==='clean' || k==='check') return { k, auto:false };
   const note = ((rec||{}).dayNotes||{})[id]||'';
   // '오전에 세탁물 입구에 전달'처럼 세탁물 전달 얘기만 있고 청소·세팅·체크인 얘기가 없으면 전달만
-  const onlyLaundry = /세탁물?[^·\n]{0,12}전달/.test(note) && !/청소|세팅|셋팅|체크\s*인|입실|수건|게스트|\d\s*인/.test(note);
-  return { k: (NOCLEAN_RE.test(note) || onlyLaundry) ? 'check' : 'clean', auto:true };
+  const onlyLaundry = /세탁물(?!\s*수거)[^·\n]{0,12}전달/.test(note) && !/청소|세팅|셋팅|체크\s*인|입실|수건|게스트|\d\s*인/.test(note);
+  // '…만' 이라고 분명히 적힌 건 전달만. 그냥 '세탁물 … 전달'은 🔴 당일 카드면 청소로 봄 (다른 심부름일 수 있어서)
+  const pri = ((rec||{}).priorityIds||[]).includes(id);
+  return { k: (NOCLEAN_RE.test(note) || (onlyLaundry && !pri)) ? 'check' : 'clean', auto:true };
 }
 // 월 근무일지 (월말 결산용): 번호·작업일자·당일·상호명·단가·매출액·근무자·비고 → 엑셀에서 열리는 CSV
 function workLogMonths(){
