@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-127';
+const APP_BUILD = '1102-129';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -2616,8 +2616,25 @@ async function loadAssignStats(force){
   if(state._asLoading) return;
   state._asLoading = true; if(!state.asData) render();
   try{ state.asData = await window.storage.recordsFrom('2000-01-01'); state._asT = Date.now(); }catch(e){ if(!state.asData) state.asData = {}; }
+  await loadStaffGhosts();
   state._asLoading = false;
   render();
+}
+// 지운 직원 이름 찾기: 직원 목록의 지난 저장본(최근 10번)과 예전 백업에 남은 이름
+async function loadStaffGhosts(){
+  const g = state.staffGhost || {};
+  try{
+    const doc = await window.storage.rawDoc('staff:list');
+    const vers = doc ? [doc.value].concat((doc.hist||[]).map(h=>h.value)) : [];
+    vers.forEach(v=>{ try{ (JSON.parse(v)||[]).forEach(st=>{ if(st && st.id && st.name && !g[st.id]) g[st.id] = st.name; }); }catch(e){} });
+  }catch(e){}
+  state.staffGhost = g;
+}
+function staffNameOf(sid){
+  if(!sid) return '';
+  const s0 = staffById(sid); if(s0) return s0.name;
+  const gn = (state.staffGhost||{})[sid];
+  return gn ? gn+' (삭제됨)' : '(삭제된 직원)';
 }
 function assignStatsRange(){
   const t = todayStr(), [y,m] = t.split('-').map(Number);
@@ -2650,7 +2667,10 @@ const NOCLEAN_RE = /(점검|체크|확인)\s*만|세탁물?\s*만|전달\s*만|�
 function workKindOf(rec, id){
   const k = ((rec||{}).workKind||{})[id];
   if(k==='clean' || k==='check') return { k, auto:false };
-  return { k: NOCLEAN_RE.test(((rec||{}).dayNotes||{})[id]||'') ? 'check' : 'clean', auto:true };
+  const note = ((rec||{}).dayNotes||{})[id]||'';
+  // '오전에 세탁물 입구에 전달'처럼 세탁물 전달 얘기만 있고 청소·세팅·체크인 얘기가 없으면 전달만
+  const onlyLaundry = /세탁물?[^·\n]{0,12}전달/.test(note) && !/청소|세팅|셋팅|체크\s*인|입실|수건|게스트|\d\s*인/.test(note);
+  return { k: (NOCLEAN_RE.test(note) || onlyLaundry) ? 'check' : 'clean', auto:true };
 }
 // 월 근무일지 (월말 결산용): 번호·작업일자·당일·상호명·단가·매출액·근무자·비고 → 엑셀에서 열리는 CSV
 function workLogMonths(){
@@ -2671,7 +2691,7 @@ function buildWorkLogRows(ym){
       const wk = workKindOf(r, id);
       const realSame = /당일\s*체크인/.test(note) && !/당일\s*예약\s*(없음|x|X)/.test(note);
       const dangV = extIsTentNote(note) ? '' : p.alwaysPriority ? (realSame ? '◎' : '') : (pri.has(id) ? '◎' : '');
-      rows.push({ ds, pid:id, always: !!p.alwaysPriority, check: wk.k==='check', checkAuto: wk.auto, note, dang: dangV, name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? (s0 ? s0.name : '(삭제된 직원)') : '', memo: memo.join(' · ') });
+      rows.push({ ds, pid:id, always: !!p.alwaysPriority, check: wk.k==='check', checkAuto: wk.auto, note, dang: dangV, name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? staffNameOf(sid) : '', memo: memo.join(' · ') });
     });
   });
   rows.sort((a,b)=> a.ds.localeCompare(b.ds) || (a.who||'힣').localeCompare(b.who||'힣') || a.name.localeCompare(b.name));
@@ -2781,19 +2801,19 @@ function renderAssignStats(){
   if(!state.asOpen) return wrap('');
   if(!state.asData) return wrap('<div class="empty" style="padding:10px;">불러오는 중…</div>');
   const st = computeAssignStats();
-  const rows = Object.keys(st.out).map(sid=>{ const s0 = staffById(sid); return { sid, name: s0 ? s0.name : '(삭제된 직원)', o: st.out[sid], mgr: s0 && s0.role==='manager' }; }).sort((x,y)=>y.o.n-x.o.n);
+  const rows = Object.keys(st.out).map(sid=>{ const s0 = staffById(sid); return { sid, name: staffNameOf(sid), o: st.out[sid], mgr: s0 && s0.role==='manager' }; }).sort((x,y)=>y.o.n-x.o.n);
   const max = rows.length ? rows[0].o.n : 1;
   const per = (k,l)=>`<button class="pill-btn" data-as-period="${k}" style="${state.asPeriod===k?'background:var(--teal);color:#fff;':''}">${l}</button>`;
   const pRows = Object.entries(st.byProp).map(([name,o])=>({name,o})).sort((x,y)=>y.o.n-x.o.n || x.name.localeCompare(y.name));
   const pMax = pRows.length ? pRows[0].o.n : 1;
   const propBody = pRows.length ? pRows.map(r=>{
     const open = state.asProp===r.name;
-    const who = Object.entries(r.o.staff).sort((a,b)=>b[1]-a[1]).map(([sid,c])=>{ const nm = sid==='_none' ? '미배정' : ((staffById(sid)||{}).name || '(삭제된 직원)'); return esc(nm)+(c>1?' ×'+c:''); }).join(' · ');
+    const who = Object.entries(r.o.staff).sort((a,b)=>b[1]-a[1]).map(([sid,c])=>{ const nm = sid==='_none' ? '미배정' : staffNameOf(sid); return esc(nm)+(c>1?' ×'+c:''); }).join(' · ');
     return `<div data-as-prop="${esc(r.name)}" style="padding:7px 0;border-bottom:1px solid var(--paper-line);cursor:pointer;">
       <div style="display:flex;align-items:center;gap:8px;"><b style="width:104px;flex-shrink:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.name)}</b>
         <div style="flex:1;height:14px;background:#EEF0EA;border-radius:7px;overflow:hidden;"><div style="width:${Math.max(6,Math.round(r.o.n/pMax*100))}%;height:100%;background:var(--teal);border-radius:7px;"></div></div>
         <span style="width:40px;text-align:right;font-size:12.5px;flex-shrink:0;"><b>${r.o.n}회</b></span></div>
-      ${open ? asDetail(Object.entries(r.o.staff).sort((a,b)=>b[1]-a[1]).map(([sid,c])=>[esc(sid==='_none' ? '미배정' : ((staffById(sid)||{}).name || '(삭제된 직원)')),c]), 112) : ''}
+      ${open ? asDetail(Object.entries(r.o.staff).sort((a,b)=>b[1]-a[1]).map(([sid,c])=>[esc(sid==='_none' ? '미배정' : staffNameOf(sid)),c]), 112) : ''}
     </div>`;
   }).join('') : '<div class="empty" style="padding:10px;">이 기간에 일정이 없어.</div>';
   const body = state.asView==='prop' ? propBody : rows.length ? rows.map(r=>{
