@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-124';
+const APP_BUILD = '1102-125';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -1707,7 +1707,7 @@ async function calPreviewParts(entries){
       if(!rec.propertyIds.includes(id)){
         rec.propertyIds.push(id);
         rec.tasks[id] = tasksForProperty(e.prop).map(text=>({text, done:false}));
-        if(e.prop.alwaysPriority && !rec.priorityIds.includes(id)) rec.priorityIds.push(id);
+        if(e.prop.alwaysPriority && !e.tent && !rec.priorityIds.includes(id)) rec.priorityIds.push(id);
         rec.excludedIds = rec.excludedIds.filter(x=>x.id!==id);
         added++;
       }
@@ -1833,7 +1833,7 @@ function extApplyHostToCard(rec, pid, hs){
   const k = hs.k, always = !!(propById(pid)||{}).alwaysPriority;
   if(k!=='tent') note = note.replace(/⏳\s*임시\s*청소\s*(·\s*)?/g,'').replace(/\s*·?\s*전날\s*15시까지[^·]*/g,'').replace(/빈\s*방\s*입실\s*/g,'');
   if(k==='clean'){ note = note.replace(/당일\s*예약\s*(없음|x|X)/g, '당일 체크인'); if(!rec.priorityIds.includes(pid)) rec.priorityIds.push(pid); }
-  else { note = note.replace(/당일\s*체크인/g, k==='tent' ? '' : '당일예약 없음'); if(!always) rec.priorityIds = rec.priorityIds.filter(x=>x!==pid); }
+  else { note = note.replace(/당일\s*체크인/g, k==='tent' ? '' : '당일예약 없음'); if(!always || k==='tent') rec.priorityIds = rec.priorityIds.filter(x=>x!==pid); else if(!rec.priorityIds.includes(pid)) rec.priorityIds.push(pid); }
   const put = (re, val)=>{ if(re.test(note)) note = note.replace(re, val); else note = [note, val].filter(Boolean).join(' · '); };
   if(k==='clean' || k==='tent'){ if(hs.n!=null) put(/\d+\s*박/, hs.n+'박'); if(hs.g!=null) put(/게스트\s*\d+\s*명/, '게스트 '+hs.g+'명'); }
   if(hs.small!=null) put(/\[?작은\s*수건\]?\s*[:：]?\s*\d+/, '작은수건 '+hs.small);
@@ -2669,7 +2669,9 @@ function buildWorkLogRows(ym){
       if(extIsTentNote(note)) memo.push('임시 청소(확정 확인)');
       if(!sid) memo.push('미배정');
       const wk = workKindOf(r, id);
-      rows.push({ ds, pid:id, check: wk.k==='check', checkAuto: wk.auto, note, dang: pri.has(id) && !extIsTentNote(note) ? '◎' : '', name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? (s0 ? s0.name : '(삭제된 직원)') : '', memo: memo.join(' · ') });
+      const realSame = /당일\s*체크인/.test(note) && !/당일\s*예약\s*(없음|x|X)/.test(note);
+      const dangV = extIsTentNote(note) ? '' : p.alwaysPriority ? (realSame ? '◎' : '') : (pri.has(id) ? '◎' : '');
+      rows.push({ ds, pid:id, always: !!p.alwaysPriority, check: wk.k==='check', checkAuto: wk.auto, note, dang: dangV, name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? (s0 ? s0.name : '(삭제된 직원)') : '', memo: memo.join(' · ') });
     });
   });
   rows.sort((a,b)=> a.ds.localeCompare(b.ds) || (a.who||'힣').localeCompare(b.who||'힣') || a.name.localeCompare(b.name));
@@ -2703,7 +2705,7 @@ async function downloadWorkLog(ym){
       const k = hc.host[r.ds+'|'+id];
       if(!k){ gone.push(r); r.memo = [r.memo, '⚠️ 대표님 앱엔 이 날 청소 없음'].filter(Boolean).join(' · '); return; }
       const want = k==='clean' ? '◎' : '';
-      if(want !== r.dang){ fixes.push({ r, want }); r.memo = [r.memo, '당일 고침(대표님 앱 기준, 우리 카드 '+(r.dang?'◎':'없음')+')'].filter(Boolean).join(' · '); r.dang = want; }
+      if(want !== r.dang){ fixes.push({ r, want, keepCard: r.always }); r.memo = [r.memo, '당일 고침(대표님 앱 기준, 우리 카드 '+(r.dang?'◎':'없음')+')'].filter(Boolean).join(' · '); r.dang = want; }
     });
   }
   const cleanRows = rows.filter(r=>!r.check), checkRows = rows.filter(r=>r.check);
@@ -2738,15 +2740,15 @@ function openWorkLogReport(m, rows, fixes, gone, unknown, hc, hcErr){
         + (gone.length ? '<div style="font-size:12px;color:#c62828;margin-top:8px;">⚠️ 대표님 앱엔 그날 청소가 없는 카드 ('+gone.length+'건) · 실제로 갔는지 확인해줘</div>'+gone.map(r=>line(r, r.who||'')).join('') : '')
         + (unknown.length ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">대표님 앱에 이 달 지난 예약이 안 남아 있어서 확인 못 한 숙소: '+esc(unknown.join(', '))+'</div>' : '') : '')
     + ((un||np) ? '<div style="font-size:12px;margin-top:10px;">'+(un?'⚠️ 근무자 없는 줄 '+un+'건<br>':'')+(np?'⚠️ 단가 없는 숙소 '+np+'건 (숙소 수정 → 지급 단가)':'')+'</div>' : '')
-    + (fixes.length ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:10px;">앱 카드의 🔴도 똑같이 고치려면 아래 버튼을 눌러.</div>' : '')
-    + '<div class="sheet-actions">'+(fixes.length?'<button class="save-btn" id="wlFix">우리 카드 🔴도 고치기</button>':'')+'<button class="cancel-btn" id="wlX">닫기</button></div></div>';
+    + (fixes.some(f=>!f.keepCard) ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:10px;">앱 카드의 🔴도 똑같이 고치려면 아래 버튼을 눌러. (\'항상 당일\' 숙소 카드는 🔴 그대로 둬)</div>' : '')
+    + '<div class="sheet-actions">'+(fixes.some(f=>!f.keepCard)?'<button class="save-btn" id="wlFix">우리 카드 🔴도 고치기</button>':'')+'<button class="cancel-btn" id="wlX">닫기</button></div></div>';
   document.body.appendChild(root);
   root.addEventListener('click',e=>{ if(e.target===root) root.remove(); });
   root.querySelector('#wlX').onclick = ()=> root.remove();
   const fx = root.querySelector('#wlFix');
   if(fx) fx.onclick = async ()=>{
     fx.disabled = true; fx.textContent = '고치는 중…'; let n = 0;
-    for(const f of fixes){ try{
+    for(const f of fixes.filter(x=>!x.keepCard)){ try{
       const ds = f.r.ds, id = f.r.pid; let rec = null;
       if(ds===state.selectedDate && state.todayRecord) rec = state.todayRecord;
       else { const x = await window.storage.get('today:'+ds, false); if(x && x.value) rec = JSON.parse(x.value); }
@@ -5804,7 +5806,7 @@ async function applyPropToFuture(pid, clearOverride){
     if(clearOverride && rec.noTasksDay){ delete rec.noTasksDay[pid]; if(!Object.keys(rec.noTasksDay).length) delete rec.noTasksDay; }
     const dayOv = rec.noTasksDay && Array.isArray(rec.noTasksDay[pid]);
     rec.priorityIds = rec.priorityIds || [];
-    if(p.alwaysPriority && !rec.priorityIds.includes(pid)) rec.priorityIds.push(pid);
+    if(p.alwaysPriority && !extIsTentNote((rec.dayNotes||{})[pid]) && !rec.priorityIds.includes(pid)) rec.priorityIds.push(pid);
     rec.tasks = rec.tasks || {};
     let next = (rec.tasks[pid]||[]);
     if(!dayOv){ next = next.filter(t=> !ALL.includes(t.text) || want.includes(t.text) || t.done);
