@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-121';
+const APP_BUILD = '1102-123';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -2645,6 +2645,104 @@ function computeAssignStats(){
   const totalPay = Object.keys(out).reduce((t,k)=>t+out[k].pay,0);
   return { out, byProp, unassigned, total, daysWithData, range:[a,b], totalPay };
 }
+// 월 근무일지 (월말 결산용): 번호·작업일자·당일·상호명·단가·매출액·근무자·비고 → 엑셀에서 열리는 CSV
+function workLogMonths(){
+  const t = todayStr(), y = Number(t.slice(0,4)), m = Number(t.slice(5,7));
+  const pm = m===1 ? [y-1,12] : [y,m-1];
+  return [[pm[0],pm[1]],[y,m]].map(([yy,mm])=>({ key: yy+'-'+String(mm).padStart(2,'0'), label: mm+'월' }));
+}
+function buildWorkLogRows(ym){
+  const recs = state.asData || {}; const rows = [];
+  Object.keys(recs).filter(ds=>ds.slice(0,7)===ym).sort().forEach(ds=>{
+    const r = recs[ds] || {}; const pri = new Set(r.priorityIds||[]);
+    (r.propertyIds||[]).forEach(id=>{
+      const p = propById(id) || {}; const sid = (r.assign||{})[id]; const s0 = sid ? staffById(sid) : null;
+      const note = ((r.dayNotes||{})[id]) || '';
+      const memo = [];
+      if(extIsTentNote(note)) memo.push('임시 청소(확정 확인)');
+      if(!sid) memo.push('미배정');
+      rows.push({ ds, pid:id, dang: pri.has(id) && !extIsTentNote(note) ? '◎' : '', name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? (s0 ? s0.name : '(삭제된 직원)') : '', memo: memo.join(' · ') });
+    });
+  });
+  rows.sort((a,b)=> a.ds.localeCompare(b.ds) || (a.who||'힣').localeCompare(b.who||'힣') || a.name.localeCompare(b.name));
+  return rows;
+}
+// 대표님 앱 연동 숙소: 그 달 '당일(🔴)'을 대표님 앱 예약으로 다시 계산 (체크아웃+체크인 같은 날만 당일)
+async function workLogHostCheck(ym){
+  const cfg = state.extCfg || (state.extCfg = await extLoadCfg());
+  if(!cfg || !cfg.url || !extCanAck(cfg)) return null;
+  const pids = Object.values(cfg.map||{}); if(!pids.length) return null;
+  const resp = await extFetch(cfg);
+  const data = resp.data, from = ym+'-01', to = extYmdAdd(extYmdAdd(ym+'-28', 4).slice(0,7)+'-01', -1);
+  const cells = extBuild(data, cfg, from, to, { today:'9999-12-31', nowMin:0 });
+  const host = {}; cells.forEach(c=>{ if(c.prop) host[c.ds+'|'+c.prop.id] = c.hs.k; });
+  const res = (data.res||[]).filter(r=> r.status==='확정');
+  const covered = {}; Object.keys(cfg.map||{}).forEach(room=>{ covered[cfg.map[room]] = res.some(r=> r.room===room && r.checkout>=from && r.checkin<=to); });
+  return { pids:new Set(pids), host, covered };
+}
+async function downloadWorkLog(ym){
+  const rows = buildWorkLogRows(ym);
+  if(!rows.length){ alert('이 달에는 일정이 없어.'); return; }
+  const m = Number(ym.slice(5,7));
+  let hc = null, hcErr = '';
+  try{ miniToast('대표님 앱 일정으로 당일 확인 중…'); hc = await workLogHostCheck(ym); }catch(e){ hcErr = e.message || '대표님 앱을 못 불러왔어'; }
+  const fixes = [], gone = [], unknown = new Set();
+  if(hc){
+    const recs = state.asData || {};
+    rows.forEach(r=>{
+      const id = r.pid; if(!hc.pids.has(id)) return;
+      if(!hc.covered[id]){ unknown.add(r.name); r.memo = [r.memo, '당일: 대표님 앱에 이 달 예약 없음(확인 불가)'].filter(Boolean).join(' · '); return; }
+      const k = hc.host[r.ds+'|'+id];
+      if(!k){ gone.push(r); r.memo = [r.memo, '⚠️ 대표님 앱엔 이 날 청소 없음'].filter(Boolean).join(' · '); return; }
+      const want = k==='clean' ? '◎' : '';
+      if(want !== r.dang){ fixes.push({ r, want }); r.memo = [r.memo, '당일 고침(대표님 앱 기준, 우리 카드 '+(r.dang?'◎':'없음')+')'].filter(Boolean).join(' · '); r.dang = want; }
+    });
+  }
+  const head = ['no','작업일자','당일','상호명','단가','매출액','근무자','비고'];
+  const body = rows.map((r,i)=>[i+1, r.ds, r.dang, r.name, r.price||'', '', r.who, r.memo]);
+  const total = rows.reduce((t,r)=>t+r.price,0);
+  body.push(['','','','합계 '+rows.length+'건', total, '', '', '']);
+  const csv = [head].concat(body).map(r=> r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const blob = new Blob(['﻿'+csv], { type:'text/csv;charset=utf-8;' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = m+'월 bnb care 근무일지.csv';
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  openWorkLogReport(m, rows, fixes, gone, [...unknown], hc, hcErr);
+}
+function openWorkLogReport(m, rows, fixes, gone, unknown, hc, hcErr){
+  const un = rows.filter(r=>!r.who).length, np = rows.filter(r=>!r.price).length;
+  const line = (r, extra)=> '<div style="padding:5px 0;border-bottom:1px solid var(--line,#eee);font-size:13px;"><b>'+esc(r.ds.slice(5).replace('-','/'))+'</b> '+esc(r.name)+(extra?' <span style="color:var(--ink-soft);">'+extra+'</span>':'')+'</div>';
+  const root = document.createElement('div'); root.className='overlay';
+  root.innerHTML = '<div class="sheet"><h2>📥 '+m+'월 근무일지 '+rows.length+'건</h2>'
+    + '<div style="font-size:13px;margin-bottom:8px;">파일을 받았어. 엑셀로 열면 돼.</div>'
+    + (hcErr ? '<div style="font-size:13px;color:#c62828;margin-bottom:8px;">⚠️ 대표님 앱 당일 확인 실패: '+esc(hcErr)+'<br>대표님 숙소 ◎는 우리 카드 그대로 들어갔어.</div>' : '')
+    + (!hc && !hcErr ? '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">대표님 앱 당일 확인은 연동 담당자 계정에서만 돼.</div>' : '')
+    + (hc ? '<div style="font-weight:700;margin:6px 0 2px;">🔎 대표님 숙소 당일 확인</div>'
+        + (fixes.length ? '<div style="font-size:12px;color:var(--ink-soft);">대표님 앱 예약 기준으로 고쳐서 넣었어 ('+fixes.length+'건)</div>'+fixes.map(f=>line(f.r, f.want?'→ ◎ 당일':'→ 당일 아님')).join('') : '<div style="font-size:13px;">✅ 우리 카드 ◎와 대표님 앱이 모두 같아.</div>')
+        + (gone.length ? '<div style="font-size:12px;color:#c62828;margin-top:8px;">⚠️ 대표님 앱엔 그날 청소가 없는 카드 ('+gone.length+'건) · 실제로 갔는지 확인해줘</div>'+gone.map(r=>line(r, r.who||'')).join('') : '')
+        + (unknown.length ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">대표님 앱에 이 달 지난 예약이 안 남아 있어서 확인 못 한 숙소: '+esc(unknown.join(', '))+'</div>' : '') : '')
+    + ((un||np) ? '<div style="font-size:12px;margin-top:10px;">'+(un?'⚠️ 근무자 없는 줄 '+un+'건<br>':'')+(np?'⚠️ 단가 없는 숙소 '+np+'건 (숙소 수정 → 지급 단가)':'')+'</div>' : '')
+    + (fixes.length ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:10px;">앱 카드의 🔴도 똑같이 고치려면 아래 버튼을 눌러.</div>' : '')
+    + '<div class="sheet-actions">'+(fixes.length?'<button class="save-btn" id="wlFix">우리 카드 🔴도 고치기</button>':'')+'<button class="cancel-btn" id="wlX">닫기</button></div></div>';
+  document.body.appendChild(root);
+  root.addEventListener('click',e=>{ if(e.target===root) root.remove(); });
+  root.querySelector('#wlX').onclick = ()=> root.remove();
+  const fx = root.querySelector('#wlFix');
+  if(fx) fx.onclick = async ()=>{
+    fx.disabled = true; fx.textContent = '고치는 중…'; let n = 0;
+    for(const f of fixes){ try{
+      const ds = f.r.ds, id = f.r.pid; let rec = null;
+      if(ds===state.selectedDate && state.todayRecord) rec = state.todayRecord;
+      else { const x = await window.storage.get('today:'+ds, false); if(x && x.value) rec = JSON.parse(x.value); }
+      if(!rec || !(rec.propertyIds||[]).includes(id)) continue;
+      rec.priorityIds = (rec.priorityIds||[]).filter(x=>x!==id); if(f.want) rec.priorityIds.push(id);
+      if(rec===state.todayRecord) await saveTodayRecord(); else await window.storage.set('today:'+ds, JSON.stringify(rec), false);
+      if(state.asData && state.asData[ds]) state.asData[ds] = rec;
+      n++;
+    }catch(e){} }
+    root.remove(); miniToast('🔴 '+n+'건 고쳤어'); render();
+  };
+}
 function asDetail(items, indent){
   const rows = items.map(([n,c,x])=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 8px;background:var(--paper);border-radius:6px;font-size:12.5px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${n}</span><b>${c}${x?' · '+x:''}</b></div>`).join('');
   return `<div style="margin:8px 0 4px ${indent>80?0:0}px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;">${rows}</div>`;
@@ -2693,6 +2791,7 @@ function renderAssignStats(){
   return wrap(`<div style="margin-top:10px;">
     <div style="display:flex;gap:6px;margin-bottom:8px;">${per('month','이번 달')}${per('30','최근 30일')}${per('all','전체')}<button class="pill-btn" data-as-view="1" style="margin-left:auto;${state.asView==='prop'?'background:var(--teal);color:#fff;':''}">숙소</button></div>
     ${body}
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:8px 10px;background:var(--paper);border-radius:8px;"><span style="font-size:13px;font-weight:700;">📥 월 근무일지</span>${workLogMonths().map(o=>`<button class="pill-btn" data-worklog="${o.key}">${o.label} 받기</button>`).join('')}<span style="font-size:11.5px;color:var(--ink-soft);width:100%;">엑셀로 열려 · 번호/작업일자/당일/상호명/단가/매출액/근무자/비고</span></div>
     ${st.totalPay ? `<div style="font-size:13px;margin-top:8px;">💰 예상 지급 합계 <b>${fmtMan(st.totalPay)}</b></div>` : ''}
     <div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">전체 ${st.total}건 중 ${st.total-st.unassigned}건 배정${st.unassigned?` · <b style="color:var(--clay);">배정 안 된 숙소 ${st.unassigned}건</b>`:''}<br>이름을 누르면 자주 맡은 숙소가 보여. 배정을 입력한 날만 집계돼.</div>
   </div>`);
@@ -3024,6 +3123,7 @@ function attachStaffHandlers(){
     document.querySelectorAll('[data-as-view]').forEach(b=> b.onclick = ()=>{ state.asView = state.asView==='prop' ? 'staff' : 'prop'; render(); });
     document.querySelectorAll('[data-as-prop]').forEach(r=> r.onclick = ()=>{ state.asProp = state.asProp===r.dataset.asProp ? null : r.dataset.asProp; render(); });
     document.querySelectorAll('[data-as-period]').forEach(b=> b.onclick = ()=>{ state.asPeriod = b.dataset.asPeriod; render(); });
+    document.querySelectorAll('[data-worklog]').forEach(b=> b.onclick = (ev)=>{ ev.stopPropagation(); downloadWorkLog(b.dataset.worklog); });
     document.querySelectorAll('[data-as-row]').forEach(r=> r.onclick = ()=>{ state.asStaff = state.asStaff===r.dataset.asRow ? null : r.dataset.asRow; render(); }); }
   { const t=document.getElementById('toggleInactiveStaff'); if(t) t.onclick = ()=>{ state.inactiveStaffOpen = !state.inactiveStaffOpen; render(); };
     document.querySelectorAll('[data-staff-resume]').forEach(b=> b.onclick = async ()=>{ const i = state.staff.findIndex(x=>x.id===b.dataset.staffResume); if(i<0) return; state.staff[i] = { ...state.staff[i], inactive:false }; await saveStaff(); render(); }); }
