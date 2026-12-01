@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-125';
+const APP_BUILD = '1102-127';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -2687,8 +2687,9 @@ async function workLogHostCheck(ym){
   const cells = extBuild(data, cfg, from, to, { today:'9999-12-31', nowMin:0 });
   const host = {}; cells.forEach(c=>{ if(c.prop) host[c.ds+'|'+c.prop.id] = c.hs.k; });
   const res = (data.res||[]).filter(r=> r.status==='확정');
-  const covered = {}; Object.keys(cfg.map||{}).forEach(room=>{ covered[cfg.map[room]] = res.some(r=> r.room===room && r.checkout>=from && r.checkin<=to); });
-  return { pids:new Set(pids), host, covered };
+  // 대표님 앱에 기록이 시작된 날(그 방의 첫 체크인) 전은 비교할 수 없어서 '확인 불가'
+  const first = {}; Object.keys(cfg.map||{}).forEach(room=>{ const ds = (data.res||[]).filter(r=> r.room===room && r.status==='확정' && /^\d{4}-\d\d-\d\d$/.test(String(r.checkin||''))).map(r=>r.checkin).sort()[0]; first[cfg.map[room]] = ds || '9999-12-31'; });
+  return { pids:new Set(pids), host, first };
 }
 async function downloadWorkLog(ym){
   const rows = buildWorkLogRows(ym);
@@ -2701,7 +2702,7 @@ async function downloadWorkLog(ym){
     const recs = state.asData || {};
     rows.forEach(r=>{
       const id = r.pid; if(!hc.pids.has(id)) return;
-      if(!hc.covered[id]){ unknown.add(r.name); r.memo = [r.memo, '당일: 대표님 앱에 이 달 예약 없음(확인 불가)'].filter(Boolean).join(' · '); return; }
+      if(r.ds <= hc.first[id]){ unknown.add(r.name); r.memo = [r.memo, '당일: 대표님 앱 기록 시작 전(확인 불가)'].filter(Boolean).join(' · '); return; }
       const k = hc.host[r.ds+'|'+id];
       if(!k){ gone.push(r); r.memo = [r.memo, '⚠️ 대표님 앱엔 이 날 청소 없음'].filter(Boolean).join(' · '); return; }
       const want = k==='clean' ? '◎' : '';
@@ -2738,7 +2739,7 @@ function openWorkLogReport(m, rows, fixes, gone, unknown, hc, hcErr){
     + (hc ? '<div style="font-weight:700;margin:6px 0 2px;">🔎 대표님 숙소 당일 확인</div>'
         + (fixes.length ? '<div style="font-size:12px;color:var(--ink-soft);">대표님 앱 예약 기준으로 고쳐서 넣었어 ('+fixes.length+'건)</div>'+fixes.map(f=>line(f.r, f.want?'→ ◎ 당일':'→ 당일 아님')).join('') : '<div style="font-size:13px;">✅ 우리 카드 ◎와 대표님 앱이 모두 같아.</div>')
         + (gone.length ? '<div style="font-size:12px;color:#c62828;margin-top:8px;">⚠️ 대표님 앱엔 그날 청소가 없는 카드 ('+gone.length+'건) · 실제로 갔는지 확인해줘</div>'+gone.map(r=>line(r, r.who||'')).join('') : '')
-        + (unknown.length ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">대표님 앱에 이 달 지난 예약이 안 남아 있어서 확인 못 한 숙소: '+esc(unknown.join(', '))+'</div>' : '') : '')
+        + (unknown.length ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">대표님 앱 기록 시작 전 날짜라 당일을 확인 못 한 숙소 (카톡으로 확인): '+esc(unknown.join(', '))+'</div>' : '') : '')
     + ((un||np) ? '<div style="font-size:12px;margin-top:10px;">'+(un?'⚠️ 근무자 없는 줄 '+un+'건<br>':'')+(np?'⚠️ 단가 없는 숙소 '+np+'건 (숙소 수정 → 지급 단가)':'')+'</div>' : '')
     + (fixes.some(f=>!f.keepCard) ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:10px;">앱 카드의 🔴도 똑같이 고치려면 아래 버튼을 눌러. (\'항상 당일\' 숙소 카드는 🔴 그대로 둬)</div>' : '')
     + '<div class="sheet-actions">'+(fixes.some(f=>!f.keepCard)?'<button class="save-btn" id="wlFix">우리 카드 🔴도 고치기</button>':'')+'<button class="cancel-btn" id="wlX">닫기</button></div></div>';
