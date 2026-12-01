@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-123';
+const APP_BUILD = '1102-124';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -2638,12 +2638,19 @@ function computeAssignStats(){
       if(!sid){ unassigned++; return; }
       any = true;
       const o = out[sid] = out[sid] || { n:0, days:new Set(), props:{}, pay:0 };
-      o.n++; o.pay += payOf(id); o.days.add(ds); const nm = (propById(id)||{}).name || '(삭제된 숙소)'; o.props[nm] = (o.props[nm]||0)+1;
+      o.n++; if(workKindOf(r, id).k!=='check') o.pay += payOf(id); o.days.add(ds); const nm = (propById(id)||{}).name || '(삭제된 숙소)'; o.props[nm] = (o.props[nm]||0)+1;
     });
     if(any) daysWithData++;
   });
   const totalPay = Object.keys(out).reduce((t,k)=>t+out[k].pay,0);
   return { out, byProp, unassigned, total, daysWithData, range:[a,b], totalPay };
+}
+// 청소 아님(점검·세탁물 전달만) 구분: 카드에서 직접 고른 값이 우선, 없으면 메모 글자로 추정
+const NOCLEAN_RE = /(점검|체크|확인)\s*만|세탁물?\s*만|전달\s*만|청소\s*(없음|x|X|안\s*함)/;
+function workKindOf(rec, id){
+  const k = ((rec||{}).workKind||{})[id];
+  if(k==='clean' || k==='check') return { k, auto:false };
+  return { k: NOCLEAN_RE.test(((rec||{}).dayNotes||{})[id]||'') ? 'check' : 'clean', auto:true };
 }
 // 월 근무일지 (월말 결산용): 번호·작업일자·당일·상호명·단가·매출액·근무자·비고 → 엑셀에서 열리는 CSV
 function workLogMonths(){
@@ -2661,7 +2668,8 @@ function buildWorkLogRows(ym){
       const memo = [];
       if(extIsTentNote(note)) memo.push('임시 청소(확정 확인)');
       if(!sid) memo.push('미배정');
-      rows.push({ ds, pid:id, dang: pri.has(id) && !extIsTentNote(note) ? '◎' : '', name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? (s0 ? s0.name : '(삭제된 직원)') : '', memo: memo.join(' · ') });
+      const wk = workKindOf(r, id);
+      rows.push({ ds, pid:id, check: wk.k==='check', checkAuto: wk.auto, note, dang: pri.has(id) && !extIsTentNote(note) ? '◎' : '', name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? (s0 ? s0.name : '(삭제된 직원)') : '', memo: memo.join(' · ') });
     });
   });
   rows.sort((a,b)=> a.ds.localeCompare(b.ds) || (a.who||'힣').localeCompare(b.who||'힣') || a.name.localeCompare(b.name));
@@ -2698,10 +2706,16 @@ async function downloadWorkLog(ym){
       if(want !== r.dang){ fixes.push({ r, want }); r.memo = [r.memo, '당일 고침(대표님 앱 기준, 우리 카드 '+(r.dang?'◎':'없음')+')'].filter(Boolean).join(' · '); r.dang = want; }
     });
   }
+  const cleanRows = rows.filter(r=>!r.check), checkRows = rows.filter(r=>r.check);
   const head = ['no','작업일자','당일','상호명','단가','매출액','근무자','비고'];
-  const body = rows.map((r,i)=>[i+1, r.ds, r.dang, r.name, r.price||'', '', r.who, r.memo]);
-  const total = rows.reduce((t,r)=>t+r.price,0);
-  body.push(['','','','합계 '+rows.length+'건', total, '', '', '']);
+  const body = cleanRows.map((r,i)=>[i+1, r.ds, r.dang, r.name, r.price||'', '', r.who, r.memo]);
+  const total = cleanRows.reduce((t,r)=>t+r.price,0);
+  body.push(['','','','합계 '+cleanRows.length+'건', total, '', '', '']);
+  if(checkRows.length){
+    body.push(['','','','','','','','']);
+    body.push(['','','','▼ 청소 아님 (점검·세탁물 전달만) · 정산 제외 '+checkRows.length+'건','','','','']);
+    checkRows.forEach(r=> body.push(['', r.ds, '', r.name, '', '', r.who, (r.note||'').replace(/\s+/g,' ').slice(0,60)]));
+  }
   const csv = [head].concat(body).map(r=> r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   const blob = new Blob(['﻿'+csv], { type:'text/csv;charset=utf-8;' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
@@ -2713,8 +2727,10 @@ function openWorkLogReport(m, rows, fixes, gone, unknown, hc, hcErr){
   const un = rows.filter(r=>!r.who).length, np = rows.filter(r=>!r.price).length;
   const line = (r, extra)=> '<div style="padding:5px 0;border-bottom:1px solid var(--line,#eee);font-size:13px;"><b>'+esc(r.ds.slice(5).replace('-','/'))+'</b> '+esc(r.name)+(extra?' <span style="color:var(--ink-soft);">'+extra+'</span>':'')+'</div>';
   const root = document.createElement('div'); root.className='overlay';
-  root.innerHTML = '<div class="sheet"><h2>📥 '+m+'월 근무일지 '+rows.length+'건</h2>'
+  const ck = rows.filter(r=>r.check);
+  root.innerHTML = '<div class="sheet"><h2>📥 '+m+'월 근무일지 청소 '+(rows.length-ck.length)+'건</h2>'
     + '<div style="font-size:13px;margin-bottom:8px;">파일을 받았어. 엑셀로 열면 돼.</div>'
+    + (ck.length ? '<div style="font-weight:700;margin:6px 0 2px;">🔍 정산에서 뺀 점검·전달만 '+ck.length+'건</div><div style="font-size:12px;color:var(--ink-soft);">파일 맨 아래에 따로 적어뒀어. 잘못 빠진 게 있으면 그날 카드에서 🧹 청소로 바꿔줘.</div>'+ck.map(r=>line(r, (r.checkAuto?'메모: ':'')+esc((r.note||'직접 표시').replace(/\s+/g,' ').slice(0,24)))).join('') : '')
     + (hcErr ? '<div style="font-size:13px;color:#c62828;margin-bottom:8px;">⚠️ 대표님 앱 당일 확인 실패: '+esc(hcErr)+'<br>대표님 숙소 ◎는 우리 카드 그대로 들어갔어.</div>' : '')
     + (!hc && !hcErr ? '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">대표님 앱 당일 확인은 연동 담당자 계정에서만 돼.</div>' : '')
     + (hc ? '<div style="font-weight:700;margin:6px 0 2px;">🔎 대표님 숙소 당일 확인</div>'
@@ -5322,6 +5338,7 @@ function renderScheduleCards(){
             <select data-assign="${id}" ${isAdmin()?'':'disabled'}>${assignOpts}</select>
             ${(assignedSt && isAdmin()) ? (()=>{ const l=staffAssignedProps(assignedSt.id); const k=l.indexOf(id); return `<select data-work-order="${id}" style="flex:0 0 auto;width:auto;margin-left:6px;" title="${esc(assignedSt.name)}님 작업 순서">${l.map((_,j)=>`<option value="${j+1}" ${j===k?'selected':''}>${j+1}번째</option>`).join('')}</select>`; })() : ''}
           </div>
+          ${isAdmin() ? (()=>{ const wk = workKindOf(state.todayRecord, id); return `<div style="display:flex;align-items:center;gap:6px;margin:2px 0 4px 30px;"><button class="pill-btn" data-workkind="${id}" style="font-size:12px;${wk.k==='check'?'background:#FFF4E5;border-color:#F0B35B;':''}">${wk.k==='check'?'🔍 점검·전달만 (정산 제외)':'🧹 청소'}</button>${wk.k==='check'&&wk.auto?'<span style="font-size:11px;color:var(--ink-soft);">메모 보고 자동</span>':''}</div>`; })() : ''}
           <div class="notes-row">
             <span class="pw-icon">📝</span>
             <textarea class="day-note" data-daynote="${id}" ${isAdmin()?'':'readonly'} placeholder="오늘 특이사항 (예: 5시체크인, 비번변경)">${esc(dayNote)}</textarea>
@@ -6318,6 +6335,11 @@ function attachHandlers(){
   document.querySelectorAll('[data-lobby-pw]').forEach(el=> el.onchange = async ()=>{ const i = state.properties.findIndex(x=>x.id===el.dataset.lobbyPw); if(i<0) return; state.properties[i] = { ...state.properties[i], lobbyPw: el.value.trim() }; await saveProperties(); });
   document.querySelectorAll('[data-ps-pickup]').forEach(el=> el.onclick = (ev)=>{ ev.stopPropagation(); const p = propById(el.dataset.psPickup); if(p) psSave(p.id, { pickupOnly: !isPickupOnly(p) }); });
   document.querySelectorAll('[data-ps-pri]').forEach(el=> el.onclick = (ev)=>{ ev.stopPropagation(); const p = propById(el.dataset.psPri); if(p) psSave(p.id, { alwaysPriority: !p.alwaysPriority }); });
+  document.querySelectorAll('[data-workkind]').forEach(b=> b.onclick = async (ev)=>{
+    ev.stopPropagation(); const id = b.dataset.workkind, r = state.todayRecord; if(!r) return;
+    const cur = workKindOf(r, id).k; r.workKind = r.workKind || {}; r.workKind[id] = cur==='check' ? 'clean' : 'check';
+    await saveTodayRecord(); render();
+  });
   document.querySelectorAll('[data-daynote]').forEach(el=>{
     el.onchange = async ()=>{
       const r = state.todayRecord; r.dayNotes = r.dayNotes || {};
