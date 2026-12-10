@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-133';
+const APP_BUILD = '1102-134';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -3717,7 +3717,7 @@ function parseUnitSchedule(text, defYear){
     const today = !!flag && /[Oo○ㅇ]/.test(flag);
     const bits = []; if(nights) bits.push(nights+'박'); if(guests) bits.push(guests+'명');
     const note = (nights||guests) ? bits.join(' · ') : '박수·인원 미정';
-    const ds = defYear+'-'+pad2(mo)+'-'+pad2(dd);
+    const ds = (mo < new Date().getMonth()+1 - 6 ? defYear + 1 : defYear)+'-'+pad2(mo)+'-'+pad2(dd);
     (out[ds] = out[ds] || []).push({ raw: hdr || '(숙소 이름 없음)', today, note });
   });
   return out;
@@ -3760,7 +3760,7 @@ function parseScheduleText(text, defYear){
     if(hm){ hdrName = hm[1].replace(/[*★☆]/g,'').trim(); return; }
     const m = line.match(/^\s*(?:(\d{4})[-\/.])?(\d{1,2})\s*[\/\-.월]\s*(\d{1,2})\s*일?\s*(?:\([^)]*\))?\s*[:：]?\s*(.*)$/);
     if(!m) return;
-    const y = m[1] ? Number(m[1]) : defYear;
+    const nowM0 = new Date().getMonth()+1; const y = m[1] ? Number(m[1]) : (Number(m[2]) < nowM0 - 6 ? defYear + 1 : defYear);
     const ds = y+'-'+pad2(Number(m[2]))+'-'+pad2(Number(m[3]));
     if(hdrName && /^[-–]/.test(m[4].trim())){
       const c = m[4];
