@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-134';
+const APP_BUILD = '1102-135';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -4225,7 +4225,7 @@ const GROUP_COLORS = [
   {key:'잇다',   bg:'#E4DCF4', bar:'#9B86D6', phone:'01091409067', name:/^창천(동)?\s*잇다/},
   {key:'망원3룸', bg:'#D5F0EE', bar:'#4DB6AC', name:/^망원(동)?\s*(3룸|[0-9]+층)/},
   {key:'스테이위드', bg:'#EFE3D2', bar:'#C49A6C', name:/^스테이\s*위드/},
-  {key:'Be New', bg:'#FADBD8', bar:'#E57373', name:/^be\s*-?\s*new/i},
+  {key:'Be New', bg:'#FADBD8', bar:'#E57373', name:/^(be\s*-?\s*new|비\s*뉴)/i},
 ];
 function groupOf(p){
   const ph = String(p.phone||'').replace(/\D/g,''), nm = String(p.name||'').trim();
