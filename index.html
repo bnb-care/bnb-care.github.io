@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-131';
+const APP_BUILD = '1102-133';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -2693,7 +2693,8 @@ function buildWorkLogRows(ym){
       const wk = workKindOf(r, id);
       const realSame = /당일\s*체크인/.test(note) && !/당일\s*예약\s*(없음|x|X)/.test(note);
       const dangV = extIsTentNote(note) ? '' : p.alwaysPriority ? (realSame ? '◎' : '') : (pri.has(id) ? '◎' : '');
-      rows.push({ ds, pid:id, always: !!p.alwaysPriority, check: wk.k==='check', checkAuto: wk.auto, note, dang: dangV, name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? staffNameOf(sid) : '', memo: memo.join(' · ') });
+      const sdo = (r.sameDay||{})[id]; const dangFinal = (sdo===true||sdo===false) ? (sdo?'◎':'') : dangV;
+      rows.push({ ds, pid:id, fixed: (sdo===true||sdo===false), always: !!p.alwaysPriority, check: wk.k==='check', checkAuto: wk.auto, note, dang: dangFinal, name: p.name || '(삭제된 숙소)', price: Number(p.payRate)||0, who: sid ? staffNameOf(sid) : '', memo: memo.join(' · ') });
     });
   });
   rows.sort((a,b)=> a.ds.localeCompare(b.ds) || (a.who||'힣').localeCompare(b.who||'힣') || a.name.localeCompare(b.name));
@@ -2725,7 +2726,7 @@ async function downloadWorkLog(ym){
   if(hc){
     const recs = state.asData || {};
     rows.forEach(r=>{
-      const id = r.pid; if(!hc.pids.has(id)) return;
+      const id = r.pid; if(!hc.pids.has(id) || r.fixed) return;
       if(r.ds <= hc.first[id]){ unknown.add(r.name); r.memo = [r.memo, '당일: 대표님 앱 기록 시작 전(확인 불가)'].filter(Boolean).join(' · '); return; }
       const k = hc.host[r.ds+'|'+id];
       if(!k){ gone.push(r); r.memo = [r.memo, '⚠️ 대표님 앱엔 이 날 청소 없음'].filter(Boolean).join(' · '); return; }
@@ -2786,6 +2787,56 @@ function openWorkLogReport(m, rows, fixes, gone, unknown, hc, hcErr){
     root.remove(); miniToast('🔴 '+n+'건 고쳤어'); render();
   };
 }
+
+function parseCsvText(t){
+  t = String(t||'').replace(/^﻿/,''); const out=[]; let row=[], f='', q=false;
+  for(let i=0;i<t.length;i++){ const c=t[i];
+    if(q){ if(c==='"'){ if(t[i+1]==='"'){ f+='"'; i++; } else q=false; } else f+=c; }
+    else if(c==='"') q=true; else if(c===','){ row.push(f); f=''; }
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&t[i+1]==='\n') i++; row.push(f); out.push(row); row=[]; f=''; }
+    else f+=c; }
+  if(f!==''||row.length){ row.push(f); out.push(row); }
+  return out;
+}
+// 고친 근무일지(csv)를 올리면: 당일(◎) 칸은 카드의 '근무일지 당일'로, 근무자 칸은 배정으로 적용
+function uploadWorkLogCsv(){
+  const inp = document.createElement('input'); inp.type='file'; inp.accept='.csv,text/csv';
+  inp.onchange = async ()=>{
+    const file = inp.files && inp.files[0]; if(!file) return;
+    let rows; try{ rows = parseCsvText(await file.text()); }catch(e){ alert('파일을 읽지 못했어.'); return; }
+    const head = rows[0]||[]; const ci = k=> head.findIndex(h=> String(h).trim()===k);
+    const iD=ci('작업일자'), iS=ci('당일'), iN=ci('상호명'), iW=ci('근무자');
+    if(iD<0||iS<0||iN<0){ alert('근무일지 파일이 아니야. (작업일자/당일/상호명 칸이 필요해)'); return; }
+    const byName = {}; (state.properties||[]).forEach(p=>{ byName[String(p.name).replace(/\s+/g,'')] = p.id; });
+    const byStaff = {}; (state.staff||[]).forEach(st=>{ byStaff[String(st.name).replace(/\s+/g,'')] = st.id; });
+    const plan = {}, miss = [];
+    rows.slice(1).forEach(r=>{
+      const ds = String(r[iD]||'').trim(); if(!/^\d{4}-\d\d-\d\d$/.test(ds)) return;
+      if(!/^\d+$/.test(String(r[0]||'').trim())) return; // 정산 제외 줄·합계 줄은 건너뜀
+      const pid = byName[String(r[iN]||'').replace(/\s+/g,'')]; if(!pid){ miss.push(ds.slice(5)+' '+r[iN]); return; }
+      const wn = iW>=0 ? String(r[iW]||'').replace(/\s*\(삭제됨\)\s*$/,'').replace(/\s+/g,'') : '';
+      (plan[ds] = plan[ds] || []).push({ pid, same: String(r[iS]||'').includes('◎'), sid: wn ? byStaff[wn] : null, wname: wn });
+    });
+    const dates = Object.keys(plan).sort(); if(!dates.length){ alert('적용할 줄이 없어.'); return; }
+    if(!confirm(dates[0].slice(5)+' ~ '+dates[dates.length-1].slice(5)+' 카드 '+dates.reduce((t,d)=>t+plan[d].length,0)+'개에 당일(◎)·근무자를 적용할까?')) return;
+    let nS=0, nW=0, nGone=0, noStaff=new Set();
+    for(const ds of dates){
+      let rec=null;
+      try{ if(ds===state.selectedDate && state.todayRecord) rec = state.todayRecord; else { const x = await window.storage.get('today:'+ds, false); if(x && x.value) rec = JSON.parse(x.value); } }catch(e){}
+      if(!rec){ nGone += plan[ds].length; continue; }
+      let ch=false; rec.sameDay = rec.sameDay || {}; rec.assign = rec.assign || {};
+      plan[ds].forEach(x=>{
+        if(!(rec.propertyIds||[]).includes(x.pid)){ nGone++; return; }
+        if(rec.sameDay[x.pid] !== x.same){ rec.sameDay[x.pid] = x.same; ch=true; nS++; }
+        if(x.wname){ if(x.sid){ if(rec.assign[x.pid]!==x.sid){ rec.assign[x.pid]=x.sid; ch=true; nW++; } } else noStaff.add(x.wname); }
+      });
+      if(ch){ try{ if(rec===state.todayRecord) await saveTodayRecord(); else await window.storage.set('today:'+ds, JSON.stringify(rec), false); if(state.asData) state.asData[ds]=rec; }catch(e){} }
+    }
+    try{ render(); }catch(e){ console.error(e); }
+    alert('적용했어.\n· 근무일지 당일 표시 '+nS+'곳\n· 근무자 '+nW+'곳'+(nGone?'\n· 카드가 없어서 건너뜀 '+nGone+'곳':'')+(miss.length?'\n· 숙소 이름을 못 찾음: '+miss.slice(0,5).join(', ')+(miss.length>5?' 외 '+(miss.length-5)+'곳':''):'')+(noStaff.size?'\n· 직원 목록에 없는 이름: '+[...noStaff].join(', '):''));
+  };
+  inp.click();
+}
 function asDetail(items, indent){
   const rows = items.map(([n,c,x])=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 8px;background:var(--paper);border-radius:6px;font-size:12.5px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${n}</span><b>${c}${x?' · '+x:''}</b></div>`).join('');
   return `<div style="margin:8px 0 4px ${indent>80?0:0}px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;">${rows}</div>`;
@@ -2834,7 +2885,7 @@ function renderAssignStats(){
   return wrap(`<div style="margin-top:10px;">
     <div style="display:flex;gap:6px;margin-bottom:8px;">${per('month','이번 달')}${per('30','최근 30일')}${per('all','전체')}<button class="pill-btn" data-as-view="1" style="margin-left:auto;${state.asView==='prop'?'background:var(--teal);color:#fff;':''}">숙소</button></div>
     ${body}
-    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:8px 10px;background:var(--paper);border-radius:8px;"><span style="font-size:13px;font-weight:700;">📥 월 근무일지</span>${workLogMonths().map(o=>`<button class="pill-btn" data-worklog="${o.key}">${o.label} 받기</button>`).join('')}<span style="font-size:11.5px;color:var(--ink-soft);width:100%;">엑셀로 열려 · 번호/작업일자/당일/상호명/단가/매출액/근무자/비고</span></div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:8px 10px;background:var(--paper);border-radius:8px;"><span style="font-size:13px;font-weight:700;">📥 월 근무일지</span>${workLogMonths().map(o=>`<button class="pill-btn" data-worklog="${o.key}">${o.label} 받기</button>`).join('')}<button class="pill-btn" id="worklogUp">📤 대조본 올리기</button><span style="font-size:11.5px;color:var(--ink-soft);width:100%;">엑셀로 열려 · 번호/작업일자/당일/상호명/단가/매출액/근무자/비고<br>📤 대조본 올리기: 고친 근무일지(csv)의 당일(◎)·근무자를 카드에 그대로 적용</span></div>
     ${st.totalPay ? `<div style="font-size:13px;margin-top:8px;">💰 예상 지급 합계 <b>${fmtMan(st.totalPay)}</b></div>` : ''}
     <div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">전체 ${st.total}건 중 ${st.total-st.unassigned}건 배정${st.unassigned?` · <b style="color:var(--clay);">배정 안 된 숙소 ${st.unassigned}건</b>`:''}<br>이름을 누르면 자주 맡은 숙소가 보여. 배정을 입력한 날만 집계돼.</div>
   </div>`);
@@ -3167,6 +3218,7 @@ function attachStaffHandlers(){
     document.querySelectorAll('[data-as-prop]').forEach(r=> r.onclick = ()=>{ state.asProp = state.asProp===r.dataset.asProp ? null : r.dataset.asProp; render(); });
     document.querySelectorAll('[data-as-period]').forEach(b=> b.onclick = ()=>{ state.asPeriod = b.dataset.asPeriod; render(); });
     document.querySelectorAll('[data-worklog]').forEach(b=> b.onclick = (ev)=>{ ev.stopPropagation(); downloadWorkLog(b.dataset.worklog); });
+    { const u=document.getElementById('worklogUp'); if(u) u.onclick=(ev)=>{ ev.stopPropagation(); uploadWorkLogCsv(); }; }
     document.querySelectorAll('[data-as-row]').forEach(r=> r.onclick = ()=>{ state.asStaff = state.asStaff===r.dataset.asRow ? null : r.dataset.asRow; render(); }); }
   { const t=document.getElementById('toggleInactiveStaff'); if(t) t.onclick = ()=>{ state.inactiveStaffOpen = !state.inactiveStaffOpen; render(); };
     document.querySelectorAll('[data-staff-resume]').forEach(b=> b.onclick = async ()=>{ const i = state.staff.findIndex(x=>x.id===b.dataset.staffResume); if(i<0) return; state.staff[i] = { ...state.staff[i], inactive:false }; await saveStaff(); render(); }); }
@@ -4173,6 +4225,7 @@ const GROUP_COLORS = [
   {key:'잇다',   bg:'#E4DCF4', bar:'#9B86D6', phone:'01091409067', name:/^창천(동)?\s*잇다/},
   {key:'망원3룸', bg:'#D5F0EE', bar:'#4DB6AC', name:/^망원(동)?\s*(3룸|[0-9]+층)/},
   {key:'스테이위드', bg:'#EFE3D2', bar:'#C49A6C', name:/^스테이\s*위드/},
+  {key:'Be New', bg:'#FADBD8', bar:'#E57373', name:/^be\s*-?\s*new/i},
 ];
 function groupOf(p){
   const ph = String(p.phone||'').replace(/\D/g,''), nm = String(p.name||'').trim();
@@ -5365,7 +5418,7 @@ function renderScheduleCards(){
             <select data-assign="${id}" ${isAdmin()?'':'disabled'}>${assignOpts}</select>
             ${(assignedSt && isAdmin()) ? (()=>{ const l=staffAssignedProps(assignedSt.id); const k=l.indexOf(id); return `<select data-work-order="${id}" style="flex:0 0 auto;width:auto;margin-left:6px;" title="${esc(assignedSt.name)}님 작업 순서">${l.map((_,j)=>`<option value="${j+1}" ${j===k?'selected':''}>${j+1}번째</option>`).join('')}</select>`; })() : ''}
           </div>
-          ${isAdmin() ? (()=>{ const wk = workKindOf(state.todayRecord, id); return `<div style="display:flex;align-items:center;gap:6px;margin:2px 0 4px 30px;"><button class="pill-btn" data-workkind="${id}" style="font-size:12px;${wk.k==='check'?'background:#FFF4E5;border-color:#F0B35B;':''}">${wk.k==='check'?'🔍 점검·전달만 (정산 제외)':'🧹 청소'}</button>${wk.k==='check'&&wk.auto?'<span style="font-size:11px;color:var(--ink-soft);">메모 보고 자동</span>':''}</div>`; })() : ''}
+          ${isAdmin() ? (()=>{ const wk = workKindOf(state.todayRecord, id); return `<div style="display:flex;align-items:center;gap:6px;margin:2px 0 4px 30px;"><button class="pill-btn" data-workkind="${id}" style="font-size:12px;${wk.k==='check'?'background:#FFF4E5;border-color:#F0B35B;':''}">${wk.k==='check'?'🔍 점검·전달만 (정산 제외)':'🧹 청소'}</button>${wk.k==='check'&&wk.auto?'<span style="font-size:11px;color:var(--ink-soft);">메모 보고 자동</span>':''}${(()=>{ const so=((state.todayRecord||{}).sameDay||{})[id]; return `<button class="pill-btn" data-sameday="${id}" style="font-size:12px;${so===true?'background:#E8F5E9;border-color:#81C784;':so===false?'background:#F3F3F3;':''}" title="월 근무일지의 당일(◎) 칸">근무일지 당일: ${so===true?'◎':so===false?'아님':'자동'}</button>`; })()}</div>`; })() : ''}
           <div class="notes-row">
             <span class="pw-icon">📝</span>
             <textarea class="day-note" data-daynote="${id}" ${isAdmin()?'':'readonly'} placeholder="오늘 특이사항 (예: 5시체크인, 비번변경)">${esc(dayNote)}</textarea>
@@ -6362,6 +6415,12 @@ function attachHandlers(){
   document.querySelectorAll('[data-lobby-pw]').forEach(el=> el.onchange = async ()=>{ const i = state.properties.findIndex(x=>x.id===el.dataset.lobbyPw); if(i<0) return; state.properties[i] = { ...state.properties[i], lobbyPw: el.value.trim() }; await saveProperties(); });
   document.querySelectorAll('[data-ps-pickup]').forEach(el=> el.onclick = (ev)=>{ ev.stopPropagation(); const p = propById(el.dataset.psPickup); if(p) psSave(p.id, { pickupOnly: !isPickupOnly(p) }); });
   document.querySelectorAll('[data-ps-pri]').forEach(el=> el.onclick = (ev)=>{ ev.stopPropagation(); const p = propById(el.dataset.psPri); if(p) psSave(p.id, { alwaysPriority: !p.alwaysPriority }); });
+  document.querySelectorAll('[data-sameday]').forEach(b=> b.onclick = async (ev)=>{
+    ev.stopPropagation(); const id = b.dataset.sameday, r = state.todayRecord; if(!r) return;
+    r.sameDay = r.sameDay || {}; const cur = r.sameDay[id];
+    if(cur===undefined) r.sameDay[id] = true; else if(cur===true) r.sameDay[id] = false; else delete r.sameDay[id];
+    await saveTodayRecord(); render();
+  });
   document.querySelectorAll('[data-workkind]').forEach(b=> b.onclick = async (ev)=>{
     ev.stopPropagation(); const id = b.dataset.workkind, r = state.todayRecord; if(!r) return;
     const cur = workKindOf(r, id).k; r.workKind = r.workKind || {}; r.workKind[id] = cur==='check' ? 'clean' : 'check';
