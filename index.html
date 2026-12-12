@@ -515,7 +515,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-135';
+const APP_BUILD = '1102-136';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -3490,7 +3490,7 @@ function renderWeekView(){
       <div class="ttl">${a.getMonth()+1}/${a.getDate()} ~ ${b.getMonth()+1}/${b.getDate()}</div>
       <div class="navg"><button data-cal-wk="-1">◀</button><button data-cal-wk="today">이번 주</button><button data-cal-wk="1">▶</button></div>
       <div class="seg"><button data-cal-view="grid">월간</button><button data-cal-view="week" class="on">주간</button><button data-cal-view="list">목록</button></div>
-      ${isAdmin()?'<button class="imp" data-cal-import="1" title="일정 가져오기" aria-label="일정 가져오기">📥</button>':''}${isAdmin()&&CLOUD_ENABLED?'<button class="imp" data-cal-backup="1" title="전체 일정 백업" aria-label="전체 일정 백업">💾</button>':''}
+      ${isAdmin()?'<button class="imp" data-cal-import="1" title="일정 가져오기" aria-label="일정 가져오기">📥</button>':''}${isAdmin()?'<button class="imp" data-cal-export="1" title="이번 달 일정 내보내기 (대조용 표)" aria-label="이번 달 일정 내보내기">📋</button>':''}${isAdmin()&&CLOUD_ENABLED?'<button class="imp" data-cal-backup="1" title="전체 일정 백업" aria-label="전체 일정 백업">💾</button>':''}
     </div>`;
   const body = days.map(({dt,ds})=>{
     const rec = state.monthRecords[ds];
@@ -3555,7 +3555,7 @@ function renderCalendarTab(){
       <div class="ttl">${year}년 ${month+1}월</div>
       <div class="navg"><button data-cal-nav="-1">◀</button><button data-cal-today="1">오늘</button><button data-cal-nav="1">▶</button></div>
       <div class="seg"><button data-cal-view="grid" class="${state.calView==='grid'?'on':''}">월간</button><button data-cal-view="week" class="${state.calView==='week'?'on':''}">주간</button><button data-cal-view="list" class="${state.calView==='list'?'on':''}">목록</button></div>
-      ${isAdmin()?'<button class="imp" data-cal-import="1" title="일정 가져오기" aria-label="일정 가져오기">📥</button>':''}${isAdmin()&&CLOUD_ENABLED?'<button class="imp" data-cal-backup="1" title="전체 일정 백업" aria-label="전체 일정 백업">💾</button>':''}
+      ${isAdmin()?'<button class="imp" data-cal-import="1" title="일정 가져오기" aria-label="일정 가져오기">📥</button>':''}${isAdmin()?'<button class="imp" data-cal-export="1" title="이번 달 일정 내보내기 (대조용 표)" aria-label="이번 달 일정 내보내기">📋</button>':''}${isAdmin()&&CLOUD_ENABLED?'<button class="imp" data-cal-backup="1" title="전체 일정 백업" aria-label="전체 일정 백업">💾</button>':''}
     </div>
     <div style="font-size:12px;color:var(--ink-soft);margin:-4px 0 10px;">이 달 일정 ${mKeys.length}일 · 총 ${total}건 · 날짜를 누르면 그날 일정으로 이동 ${isAdmin()?'<button class="pill-btn" data-cal-chg="1" style="margin-left:4px;">📈 변화</button>':''}</div>`;
   if(state.calView === 'list'){
@@ -3605,6 +3605,7 @@ function attachCalHandlers(){
   document.querySelectorAll('[data-cal-day]').forEach(el=> el.onclick = async ()=>{ state.tab = 'today'; await selectScheduleDate(el.dataset.calDay); window.scrollTo(0,0); });
   document.querySelectorAll('[data-cal-import]').forEach(b=> b.onclick = openImportSheet);
   document.querySelectorAll('[data-cal-backup]').forEach(b=> b.onclick = downloadBackup);
+  document.querySelectorAll('[data-cal-export]').forEach(b=> b.onclick = downloadMonthSchedule);
   document.querySelectorAll('[data-cal-chg]').forEach(el=> el.onclick = openChangeSheet);
   { const hb=document.getElementById('histBtn'); if(hb) hb.onclick=openHistorySheet; const bb=document.getElementById('backupBtn'); if(bb) bb.onclick=downloadBackup; }
   document.querySelectorAll('[data-cal-wk]').forEach(b=> b.onclick = ()=>{
@@ -4840,6 +4841,32 @@ async function openHistorySheet(){
     }catch(e){ alert('되돌리기에 실패했어.'); }
   });
 }
+// 이번 달 일정 내보내기 (카톡 대조용 · 읽기 쉬운 표) — 메모·비밀번호는 넣지 않음
+function downloadMonthSchedule(){
+  try{
+    const { year, month } = state.calMonth;
+    const pre = year+'-'+String(month+1).padStart(2,'0')+'-';
+    const recs = state.monthRecords || {};
+    const WD = ['일','월','화','수','목','금','토'];
+    const q = v => { v = String(v==null?'':v); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+    const rows = [['날짜','요일','숙소','당일','임시(⏳)','취소의심','작업','상태','근무자']];
+    Object.keys(recs).filter(ds=>ds.startsWith(pre)).sort().forEach(ds=>{
+      const rec = recs[ds]; if(!rec || !Array.isArray(rec.propertyIds)) return;
+      const [y,m,d] = ds.split('-').map(Number); const wd = WD[new Date(y,m-1,d).getDay()];
+      chipsFor(rec, ds).forEach(c=>{
+        let kind = '청소'; try{ if((workKindOf(rec, c.id)||{}).k==='check') kind = '점검/전달'; }catch(e){}
+        rows.push([m+'/'+d, wd, c.p.name, c.pri?'◎':'', c.tent?'⏳':'', c.cx?'⚠️':'', kind, c.done?'완료':'미완료', c.worker||'']);
+      });
+    });
+    if(rows.length<2){ alert((month+1)+'월에는 내보낼 일정이 없어.'); return; }
+    const csv = '\ufeff' + rows.map(r=>r.map(q).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv;charset=utf-8' }));
+    a.download = year+'년 '+(month+1)+'월 일정_'+todayStr()+'.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    alert((month+1)+'월 일정 '+(rows.length-1)+'건을 표로 저장했어.\n(메모·비밀번호는 들어가지 않아)');
+  }catch(e){ alert('내보내기에 실패했어: '+(e.message||e)); }
+}
+
 async function downloadBackup(){
   try{
     const all = await window.storage.allDays();
