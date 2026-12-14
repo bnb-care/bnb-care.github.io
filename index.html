@@ -183,7 +183,8 @@
   .cal-head .seg button.on{background:var(--ink);color:#fff;}
   .cal-head .imp{padding:7px 9px;}
   .cal-head .ttl{order:0;} .cal-head .navg{order:1;} .cal-head .seg{order:2;} .cal-head .imp{order:3;}
-  @media (max-width:560px){ .cal-head .ttl{flex-basis:100%;} .cal-head .seg{flex:1;} .cal-head .seg button{flex:1;} }
+  .cal-head button{white-space:nowrap;}
+  @media (max-width:560px){ .cal-head{gap:6px;} .cal-head .ttl{flex-basis:100%;} .cal-head .seg{flex:1 1 auto;min-width:max-content;} .cal-head .seg button{flex:1;padding:7px 9px;} .cal-head .navg button{padding:7px 8px;} .cal-head .imp{padding:6px 6px;} }
   .mc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--paper-line);border:1px solid var(--paper-line);border-radius:8px;overflow:hidden;}
   .cal-dow{background:#F4F5F0;text-align:center;font-size:12px;font-weight:700;padding:6px 0;}
   .cal-cell{background:var(--surface);min-height:84px;padding:3px 2px 4px;cursor:pointer;overflow:hidden;}
@@ -515,7 +516,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-136';
+const APP_BUILD = '1102-138';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -681,6 +682,7 @@ let state = {
   staff: [],
   calMonth: (()=>{ const d=new Date(); return { year:d.getFullYear(), month:d.getMonth() }; })(),
   calView: 'grid',
+  calListBy: 'date',
   calSelDay: null,
   monthRecords: {},
   calWeekStart: null,
@@ -3559,6 +3561,26 @@ function renderCalendarTab(){
     </div>
     <div style="font-size:12px;color:var(--ink-soft);margin:-4px 0 10px;">이 달 일정 ${mKeys.length}일 · 총 ${total}건 · 날짜를 누르면 그날 일정으로 이동 ${isAdmin()?'<button class="pill-btn" data-cal-chg="1" style="margin-left:4px;">📈 변화</button>':''}</div>`;
   if(state.calView === 'list'){
+    const byProp = state.calListBy === 'prop';
+    const tog = `<div style="display:flex;gap:6px;margin:0 0 10px;"><button class="pill-btn ${!byProp?'on':''}" data-cal-listby="date" style="flex:1;${!byProp?'background:var(--ink);color:#fff;border-color:var(--ink);':''}">📅 날짜별</button><button class="pill-btn ${byProp?'on':''}" data-cal-listby="prop" style="flex:1;${byProp?'background:var(--ink);color:#fff;border-color:var(--ink);':''}">🏠 숙소별</button></div>`;
+    if(byProp){
+      const map = {};
+      for(let d=1; d<=days; d++){
+        const ds = ymd(year,month,d);
+        const rec = state.monthRecords[ds];
+        if(!rec || !(rec.propertyIds||[]).length) continue;
+        const wd = new Date(year,month,d).getDay();
+        chipsFor(rec, ds).forEach(c=>{ (map[c.id] = map[c.id] || { p:c.p, list:[] }).list.push({ ds, d, wd, c }); });
+      }
+      const groups = Object.values(map).sort((x,y)=> cmpByColor(x.p, y.p));
+      const prow = groups.map(g=>{
+        const nPri = g.list.filter(x=>x.c.pri).length;
+        return `<div class="cal-list-row">
+        <div class="d"><span style="display:inline-block;padding:2px 10px;border-radius:6px;font-weight:700;color:var(--ink);${ownerStyle(g.p,true)}">${esc(g.p.name)}</span><span style="font-size:12px;color:var(--ink-soft);">${g.list.length}건${nPri?' · 당일 '+nPri:''}</span></div>
+        <div class="chips">${g.list.map(x=>{ return `<span class="cchip ${x.c.pri?'pri':''} ${x.c.done?'done':''}" data-cal-day="${x.ds}" style="cursor:pointer;"><span>${month+1}/${x.d}(${DAY_NAMES[x.wd]})${x.c.pri?' 당일':''}</span>${x.c.tent?' ⏳':''}${x.c.cx?' ⚠️':''}${x.c.wash?' 🧺':''}${x.c.worker?' · '+esc(x.c.worker):''}</span>`; }).join('')}</div></div>`;
+      });
+      return head + tog + (prow.length ? prow.join('') : '<div class="empty">이 달에는 등록된 일정이 없어.</div>');
+    }
     const rows = [];
     for(let d=1; d<=days; d++){
       const ds = ymd(year,month,d);
@@ -3571,7 +3593,7 @@ function renderCalendarTab(){
         <div class="d"><span class="${cls}">${month+1}/${d} (${DAY_NAMES[wd]}) ${holidayName(ds)?'· '+holidayName(ds):''}</span><span style="font-size:12px;color:var(--ink-soft);">${chips.length}건</span></div>
         <div class="chips">${chips.map(c=>`<span class="cchip ${c.pri?'pri':''} ${c.done?'done':''}" style="${barStyle(c.p)}">${esc(c.name)}${c.wash?' 🧺':''}${c.worker?' · '+esc(c.worker):''}</span>`).join('')}</div></div>`);
     }
-    return head + (rows.length ? rows.join('') : '<div class="empty">이 달에는 등록된 일정이 없어.</div>');
+    return head + tog + (rows.length ? rows.join('') : '<div class="empty">이 달에는 등록된 일정이 없어.</div>');
   }
   if(state.calView === 'grid' && isNarrowCal()) return renderCompactCal(head, year, month, first, days, tStr);
   let cells = '';
@@ -3598,6 +3620,7 @@ function renderCalendarTab(){
 function attachCalHandlers(){
   document.querySelectorAll('[data-cal-nav]').forEach(b=> b.onclick = ()=> moveCalMonth(Number(b.dataset.calNav)));
   document.querySelectorAll('[data-cal-today]').forEach(b=> b.onclick = ()=>{ const d = new Date(); state.calMonth = { year:d.getFullYear(), month:d.getMonth() }; state.calSelDay = todayStr(); watchMonth(); render(); });
+  document.querySelectorAll('[data-cal-listby]').forEach(b=> b.onclick = ()=>{ state.calListBy = b.dataset.calListby; try{ localStorage.setItem('pref:calListBy', state.calListBy); }catch(e){} render(); });
   document.querySelectorAll('[data-cal-view]').forEach(b=> b.onclick = ()=>{ state.calView = b.dataset.calView; try{ localStorage.setItem('pref:calView', state.calView); }catch(e){} render(); });
   document.querySelectorAll('[data-cal-add]').forEach(el=> el.onclick = async ()=>{ state.tab = 'today'; await selectScheduleDate(el.dataset.calAdd); if(state.todayRecord) openEditToday(); render(); window.scrollTo(0,0); });
   document.querySelectorAll('[data-cal-pick]').forEach(el=> el.onclick = ()=>{ state.calSelDay = el.dataset.calPick; render(); });
@@ -7114,6 +7137,7 @@ async function startApp(){
   state.selectedDate = todayStr();
   try{ let _nw = isNarrowCal(); window.addEventListener('resize', ()=>{ const n = isNarrowCal(); if(n!==_nw){ _nw = n; if(state.tab==='cal') render(); } }); }catch(e){}
   try{ const v = localStorage.getItem('pref:calView'); if(v) state.calView = v; }catch(e){}
+  try{ const v = localStorage.getItem('pref:calListBy'); if(v==='prop'||v==='date') state.calListBy = v; }catch(e){}
   window._bootCacheFirst = true; // 앱 켤 때는 저장된 사본을 먼저 보여주고, 최신 내용은 실시간 연결이 곧바로 갱신
   await Promise.all([loadProperties(), loadStaff(), loadTodayRecord()]);
   window._bootCacheFirst = false;
