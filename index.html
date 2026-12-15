@@ -516,7 +516,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "454006613109",
   appId: "1:454006613109:web:589a7ed412af59e358843c"
 };
-const APP_BUILD = '1102-141';
+const APP_BUILD = '1102-142';
 const ADMIN_EMAILS = ['leeje@bnbcare.com','anyj@bnbcare.com','hanjs@bnbcare.com'];
 const EMAIL_DOMAIN = '@bnbcare.com';
 const FB_VER = '10.14.1';
@@ -1969,7 +1969,8 @@ async function icalLoadCfg(){
 async function icalSaveCfg(cfg){ state.icalCfg = cfg; await window.storage.set(ICAL_KEY, JSON.stringify(cfg), false); }
 // 숙소별 달력 링크 = 우리가 숙소 수정에서 넣은 링크 + 호스트가 호스트 화면에서 등록한 링크(state.hostIcal)
 function icalLinksOf(cfg, pid){ const a = ((cfg&&cfg.links)||{})[pid]||[], b = (state.hostIcal||{})[pid]||[]; return a.concat(b.filter(u=> !a.includes(u))); }
-const icalLinked = cfg=> [...new Set(Object.keys(cfg.links||{}).concat(Object.keys(state.hostIcal||{})))].filter(pid=> icalLinksOf(cfg,pid).length && propById(pid));
+const icalHostMan = pid=> ((state.hostManual||{})[pid]||[]);
+const icalLinked = cfg=> [...new Set(Object.keys(cfg.links||{}).concat(Object.keys(state.hostIcal||{}), Object.keys(state.hostManual||{})))].filter(pid=> (icalLinksOf(cfg,pid).length || icalHostMan(pid).length) && propById(pid));
 const icalYmd = s=> String(s||'').replace(/[^0-9]/g,'').slice(0,8).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
 const icalIsAirbnb = u=> /airbnb\./i.test(u);
 async function icalFetch(cfg){
@@ -1994,6 +1995,8 @@ function icalReservations(cfg, fetched, pid){
       list.push({ s, e, uc: !icalIsAirbnb(u), src: icalIsAirbnb(u) ? '에어비앤비' : (/booking\.com/i.test(u) ? '부킹닷컴' : '다른 사이트') });
     });
   });
+  // 호스트가 호스트 화면에서 직접 넣은 예약 (확실한 예약으로 봄, 인원 포함)
+  icalHostMan(pid).forEach(m=>{ const same = list.find(x=> x.s===m.s && x.e===m.e); if(same){ same.uc = false; same.g = m.g; } else list.push({ s:m.s, e:m.e, uc:false, src:'호스트 직접 입력', g:m.g }); });
   // 같은 날짜 예약이 여러 링크에 있으면 하나로 (에어비앤비 우선)
   const seen = {}; const uniq = [];
   list.sort((a,b)=> a.s<b.s?-1:a.s>b.s?1:(a.uc?1:-1)).forEach(r=>{ const k = r.s+'|'+r.e; if(seen[k]) return; seen[k] = 1; uniq.push(r); });
@@ -2012,8 +2015,8 @@ function icalBuild(cfg, fetched, from, to){
       const nx = same || list.filter(x=> x.s>ds).sort((a,b)=> a.s<b.s?-1:1)[0];
       const n = nx ? extDiff(nx.s, nx.e) : null;
       let txt, hs, pri = !!same;
-      if(same){ txt = ['당일 체크인', n+'박']; hs = { k:'clean', n, g:null, small:tw.small, big:tw.big }; }
-      else { txt = ['당일예약 없음']; hs = { k:'nosame', small:tw.small, big:tw.big }; if(nx){ hs.next = '다음 '+(+nx.s.slice(5,7))+'/'+(+nx.s.slice(8))+' 체크인 '+n+'박'; txt.push(hs.next); } }
+      if(same){ txt = ['당일 체크인', n+'박'].concat(same.g?[same.g+'명']:[]); hs = { k:'clean', n, g:same.g||null, small:tw.small, big:tw.big }; }
+      else { txt = ['당일예약 없음']; hs = { k:'nosame', small:tw.small, big:tw.big }; if(nx){ hs.next = '다음 '+(+nx.s.slice(5,7))+'/'+(+nx.s.slice(8))+' 체크인 '+n+'박'+(nx.g?' '+nx.g+'명':''); txt.push(hs.next); } }
       if(tw.small!=null) txt.push('작은수건 '+tw.small);
       if(tw.big!=null) txt.push('큰수건 '+tw.big);
       if(r.uc || (same && same.uc)) txt.push('('+(r.uc?r.src:same.src)+' 달력 · 실제 예약인지 확인)');
@@ -2934,16 +2937,17 @@ async function hostAutoCheck(force){
   if(!(CLOUD_ENABLED && cloud && cloud.user) || !isAdmin()) return;
   const now = Date.now(); if(!force && state._hostT && now - state._hostT < 60000) return; state._hostT = now;
   const links = await hostLinksLoad(); if(!links.length){ state.hostPending = []; return; }
-  const pend = [], hic = {};
+  const pend = [], hic = {}, hman = {};
   await Promise.all(links.map(async l=>{ try{
     const sn = await cloud.fn.getDoc(cloud.fn.doc(cloud.db,'host',l.token)); if(!sn.exists()) return;
     const dd = sn.data();
     (dd.reqs||[]).forEach(r=>{ if(r && r.status==='new' && l.pids.includes(r.pid)) pend.push({ ...r, token:l.token, host:l.name }); });
+    (Array.isArray(dd.manual)?dd.manual:[]).forEach(m=>{ if(m && l.pids.includes(m.pid) && /^\d{4}-\d\d-\d\d$/.test(m.s||'') && /^\d{4}-\d\d-\d\d$/.test(m.e||'') && m.e>m.s) (hman[m.pid] = hman[m.pid]||[]).push({ s:m.s, e:m.e, g:(+m.g>0 && +m.g<=30)? +m.g : '' }); });
     Object.entries(dd.ical||{}).forEach(([pid, arr])=>{ if(l.pids.includes(pid) && Array.isArray(arr)) arr.forEach(u=>{ if(/^https:\/\//i.test(u)){ (hic[pid] = hic[pid]||[]); if(!hic[pid].includes(u)) hic[pid].push(u); } }); });
   }catch(e){} }));
-  const icChanged = JSON.stringify(state.hostIcal||{}) !== JSON.stringify(hic);
-  state.hostIcal = hic;
-  if(icChanged && Object.keys(hic).length){ try{ localStorage.setItem('ical:last','0'); }catch(e){} setTimeout(()=>icalAutoCheck(true), 300); }
+  const icChanged = JSON.stringify(state.hostIcal||{}) !== JSON.stringify(hic) || JSON.stringify(state.hostManual||{}) !== JSON.stringify(hman);
+  state.hostIcal = hic; state.hostManual = hman;
+  if(icChanged && (Object.keys(hic).length || Object.keys(hman).length)){ try{ localStorage.setItem('ical:last','0'); }catch(e){} setTimeout(()=>icalAutoCheck(true), 300); }
   pend.sort((a,b)=> a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
   const before = JSON.stringify((state.hostPending||[]).map(r=>r.id));
   state.hostPending = pend;
@@ -2963,7 +2967,7 @@ function ymdAdd(ds, n){ const d = new Date(+ds.slice(0,4), +ds.slice(5,7)-1, +ds
 function hostReqLabel(r){
   const p = propById(r.pid); const d = new Date(+r.date.slice(0,4), +r.date.slice(5,7)-1, +r.date.slice(8));
   const dl = (d.getMonth()+1)+'/'+d.getDate()+'('+DAY_NAMES[d.getDay()]+')';
-  const what = r.type==='add' && r.kind==='pre' ? '<b style="color:var(--clay);">입실 전 점검</b> (빈 방 · 그날 손님 입실)' : r.type==='add' ? '청소 추가'+(r.pri===true?' · <b style="color:var(--clay);">당일</b>':r.pri===false?' · 당일 아님':' · 당일 여부 모름') : r.type==='cancel' ? '<b style="color:var(--clay);">청소 취소</b>' : (r.pri?'<b style="color:var(--clay);">당일로 변경</b>':'당일 아님으로 변경');
+  const what = r.type==='info' ? '인원·요청사항'+(r.guests?' · <b>'+esc(String(r.guests))+'명</b>':'') : r.type==='add' && r.kind==='pre' ? '<b style="color:var(--clay);">입실 전 점검</b> (빈 방 · 그날 손님 입실)' : r.type==='add' ? '청소 추가'+(r.pri===true?' · <b style="color:var(--clay);">당일</b>':r.pri===false?' · 당일 아님':' · 당일 여부 모름') : r.type==='cancel' ? '<b style="color:var(--clay);">청소 취소</b>' : (r.pri?'<b style="color:var(--clay);">당일로 변경</b>':'당일 아님으로 변경');
   return `<b>${dl} ${esc(p?p.name:'(숙소)')}</b> · ${what}`;
 }
 // 호스트 문서의 요청 상태 바꾸기 (최신본을 읽어서 그 요청만 고침)
@@ -3003,6 +3007,14 @@ async function hostApplyReq(r){
     const w = (rec.assign||{})[p.id]; const wn = w ? (staffById(w)||{}).name : '';
     const done = await extRemoveFromDay(r.date, p.id);
     return { ok:done, msg: done ? ('카드 삭제'+(wn?' · ⚠️ 배정된 '+wn+'님께 꼭 알려줘':'')) : '삭제 실패' };
+  }
+  if(r.type==='info'){
+    if(!rec || !(rec.propertyIds||[]).includes(p.id)) return { ok:false, msg:'그날 카드가 없어 · 달력 일정을 먼저 반영하고 다시 눌러줘' };
+    const note = ['호스트', r.guests?r.guests+'명 체크인':'', r.note||''].filter(Boolean).join(' · ');
+    rec.dayNotes = rec.dayNotes||{}; const old = (rec.dayNotes[p.id]||'').trim();
+    if(!old.includes(note)) rec.dayNotes[p.id] = old ? old+' · '+note : note;
+    await hostSaveRec(r.date, rec);
+    return { ok:true, msg:'카드 메모에 넣었어' };
   }
   if(r.type==='pri'){
     if(!rec || !(rec.propertyIds||[]).includes(p.id)) return { ok:false, msg:'그날 카드가 없어' };
