@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-title" content="bnb 청소일정">
+<meta name="application-name" content="bnb 청소일정">
+<title>bnb care 청소 일정</title>
+<style>
+  :root{ --bg:#EEF1EA; --card:#fff; --ink:#1f2a24; --soft:#6b7568; --line:#dfe3d8; --teal:#2f7a67; --clay:#b4432c; --amber:#f6e7b6; --amber-ink:#7a5a00; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body{ margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif; line-height:1.5; }
+  .wrap{ max-width:520px; margin:0 auto; padding:18px 16px 40px; }
+  h1{ font-size:20px; margin:6px 0 2px; }
+  h2{ font-size:16px; margin:0 0 10px; }
+  .sub{ color:var(--soft); font-size:14px; margin:0 0 14px; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  label.f{ display:block; font-size:13px; font-weight:700; color:var(--soft); margin:10px 0 4px; }
+  select, input[type=date], input[type=number], textarea{ width:100%; border:1px solid var(--line); border-radius:10px; padding:11px 10px; font:inherit; font-size:16px; background:#fff; color:var(--ink); }
+  textarea{ min-height:64px; resize:vertical; }
+  .seg{ display:flex; gap:6px; }
+  .seg button{ flex:1; border:1px solid var(--line); background:#fff; border-radius:10px; padding:11px 4px; font:inherit; font-size:14px; font-weight:700; color:var(--soft); cursor:pointer; line-height:1.25; }
+  .seg button.on{ background:var(--teal); border-color:var(--teal); color:#fff; }
+  .seg button.on.hot{ background:var(--clay); border-color:var(--clay); }
+  .btn{ width:100%; border:0; border-radius:12px; background:var(--teal); color:#fff; font:inherit; font-size:17px; font-weight:700; padding:14px; cursor:pointer; margin-top:12px; }
+  .btn:disabled{ opacity:.5; }
+  .msg{ text-align:center; font-size:14px; margin-top:10px; min-height:20px; }
+  .msg.ok{ color:var(--teal); font-weight:700; } .msg.err{ color:var(--clay); font-weight:700; }
+  .big{ text-align:center; padding:40px 10px; color:var(--soft); }
+  .item{ border-top:1px solid var(--line); padding:10px 0; }
+  .item:first-of-type{ border-top:0; }
+  .item .top{ display:flex; align-items:center; gap:8px; }
+  .item .d{ font-weight:700; font-size:15px; flex:1; min-width:0; }
+  .chip{ font-size:12px; font-weight:700; border-radius:999px; padding:2px 9px; white-space:nowrap; }
+  .c-ok{ background:#e2f0ea; color:var(--teal); } .c-done{ background:#eef1ea; color:var(--soft); }
+  .c-wait{ background:var(--amber); color:var(--amber-ink); } .c-no{ background:#fbe3dd; color:var(--clay); }
+  .sd{ color:var(--clay); font-weight:800; }
+  .acts{ display:flex; gap:6px; margin-top:6px; }
+  .acts button{ border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; color:var(--ink); cursor:pointer; }
+  .note{ font-size:13px; color:var(--soft); margin-top:2px; word-break:break-all; }
+  .tip{ font-size:12.5px; color:var(--soft); line-height:1.55; }
+  .c-auto{ background:#e8eef8; color:#2e5b9a; }
+  .lk{ display:flex; align-items:center; gap:8px; padding:6px 0; font-size:14px; border-top:1px dashed var(--line); }
+  .lk:first-of-type{ border-top:0; }
+  .lk .u{ flex:1; min-width:0; color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lk button{ border:0; background:transparent; color:var(--clay); font:inherit; font-size:13px; cursor:pointer; }
+  input.url{ width:100%; border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; font-size:14px; }
+  .small-btn{ white-space:nowrap; flex-shrink:0; border:1px solid var(--teal); background:#fff; color:var(--teal); border-radius:10px; padding:9px 12px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
+  details summary{ cursor:pointer; font-weight:700; font-size:16px; list-style:none; }
+  details summary::-webkit-details-marker{ display:none; }
+  .warn{ color:var(--clay); font-size:12.5px; font-weight:700; }
+  .vt{ display:flex; gap:6px; margin:-2px 0 10px; }
+  .vt button{ flex:1; border:1px solid var(--line); background:#fff; border-radius:10px; padding:8px; font:inherit; font-size:14px; font-weight:700; color:var(--soft); cursor:pointer; }
+  .vt button.on{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  .mnav{ display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .mnav b{ font-size:16px; }
+  .mnav button{ border:1px solid var(--line); background:#fff; border-radius:8px; padding:5px 12px; font:inherit; font-size:15px; cursor:pointer; }
+  .cg{ display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
+  .cw{ text-align:center; font-size:11.5px; color:var(--soft); padding:2px 0; }
+  .cw.sun,.dn.sun{ color:var(--clay); } .cw.sat,.dn.sat{ color:#3b6ea5; }
+  .cd{ border:1px solid var(--line); background:#fff; border-radius:8px; min-height:62px; padding:2px 2px 3px; display:flex; flex-direction:column; align-items:stretch; gap:2px; font:inherit; cursor:pointer; text-align:left; overflow:hidden; }
+  .cd.blank{ visibility:hidden; }
+  .cd.occ{ background:#e3f1ec; }
+  .cd.past{ opacity:.55; }
+  .cd.tdy{ border-color:var(--teal); box-shadow:0 0 0 1px var(--teal) inset; }
+  .cd.sel{ border-color:var(--ink); box-shadow:0 0 0 2px var(--ink) inset; }
+  .dn{ font-size:12px; font-weight:700; padding-left:2px; display:flex; justify-content:space-between; }
+  .cc{ font-size:10px; line-height:1.3; font-weight:700; border-radius:4px; padding:1px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .k-reg{ background:#d6ece3; color:var(--teal); } .k-done{ background:#eceee8; color:var(--soft); }
+  .k-wait{ background:var(--amber); color:var(--amber-ink); } .k-auto{ background:#e1e9f6; color:#2e5b9a; }
+  .cc.k-pri{ box-shadow:inset 0 0 0 1.5px var(--clay); }
+  .more{ font-size:10px; color:var(--soft); padding-left:2px; }
+  .lg{ display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11.5px; color:var(--soft); margin-top:8px; }
+  .lg span{ display:inline-flex; align-items:center; gap:4px; }
+  .sw{ width:12px; height:12px; border-radius:3px; display:inline-block; }
+  .dayx{ margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="big">불러오는 중…</div></div>
+<script type="module">
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyB3KSGfToHr1oPxDJTk7sAYof7pKelfNGY",
+  authDomain: "bnbcare-d1603.firebaseapp.com",
+  projectId: "bnbcare-d1603",
+  storageBucket: "bnbcare-d1603.firebasestorage.app",
+  messagingSenderId: "454006613109",
+  appId: "1:454006613109:web:589a7ed412af59e358843c"
+};
+const FB_VER = '10.14.1';
+const app = document.getElementById('app');
+const DOW = ['일','월','화','수','목','금','토'];
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lab = ds => { const d = new Date(+ds.slice(0,4), +ds.slice(5,7)-1, +ds.slice(8)); return (d.getMonth()+1)+'/'+d.getDate()+'('+DOW[d.getDay()]+')'; };
+const MAX_NOTE = 300;
+// 비밀번호처럼 보이는 숫자(4자리 이상 + *·#)나 '비번/비밀번호' 단어가 있으면 보내기 전에 막음
+const PW_RE = /(비\s*번|비밀\s*번호|현관\s*번호|password|pw\b)|\d{4,}\s*[*#]/i;
+
+function fail(text){ app.innerHTML = '<div class="big">'+esc(text)+'</div>'; }
+const token = new URLSearchParams(location.search).get('t') || '';
+if(!token){ fail('링크가 올바르지 않아요. 받으신 링크를 다시 눌러주세요.'); }
+else main().catch(e=>{ console.error(e); fail('불러오지 못했어요. 잠시 뒤에 다시 열어보세요.'); });
+
+async function main(){
+  const base = 'https://www.gstatic.com/firebasejs/'+FB_VER;
+  const [appM, fsM] = await Promise.all([ import(base+'/firebase-app.js'), import(base+'/firebase-firestore.js') ]);
+  const db = fsM.getFirestore(appM.initializeApp(FIREBASE_CONFIG));
+  const ref = fsM.doc(db, 'host', token);
+  let data;
+  async function reload(){ const snap = await fsM.getDoc(ref); if(!snap.exists()) return false; data = snap.data(); return true; }
+  if(!await reload()){ fail('링크가 올바르지 않아요. bnb care에 새 링크를 요청해주세요.'); return; }
+  const today = ymd(new Date());
+  const props = Array.isArray(data.props) ? data.props : [];
+  if(!props.length){ fail('아직 연결된 숙소가 없어요. bnb care에 알려주세요.'); return; }
+  const pname = id => (props.find(p=>p.id===id)||{}).name || '(숙소)';
+  const form = { pid: props[0].id, kind:'clean', date:'', pri:null, guests:'', note:'' };
+  let busy = false, flash = { cls:'', text:'' };
+  let view = 'cal'; try{ view = localStorage.getItem('host:view') || 'cal'; }catch(e){}
+  let calY = +today.slice(0,4), calM = +today.slice(5,7)-1, selDay = today, reqOpen = false;
+
+  function schedRows(all){
+    const s = data.sched || {}; const out = [];
+    Object.keys(s).filter(ds=> all || ds>=today).sort().forEach(ds=> (s[ds]||[]).forEach(x=>{ if(props.some(p=>p.id===x.p)) out.push({ ds, pid:x.p, pri:!!x.pri, done:!!x.done }); }));
+    return out;
+  }
+  const reqs = () => (Array.isArray(data.reqs) ? data.reqs : []);
+  const pending = () => reqs().filter(r=>r.status==='new');
+  const icalOf = pid => ((data.ical||{})[pid]||[]).filter(u=>/^https:\/\//i.test(u));
+  const anyLinks = () => props.some(p=> icalOf(p.id).length);
+  const srcOf = u => /airbnb\./i.test(u) ? '에어비앤비' : /booking\.com/i.test(u) ? '부킹닷컴' : /agoda/i.test(u) ? '아고다' : /kimchee/i.test(u) ? '김치' : '다른 사이트';
+  const maskUrl = u => { const x = String(u); return srcOf(x)+' 달력 · …'+esc(x.replace(/[?#].*$/,'').slice(-10)); };
+
+  // ===== 달력 링크로 예약 읽기 → 청소 일정 계산 =====
+  // auto = { ok:bool, err:'', byPid:{ pid: { ok, list:[{ds,pri,next,nights,uc,src}] } } }
+  let auto = null, autoBusy = false;
+  const ymdOf = s => String(s||'').replace(/[^0-9]/g,'').slice(0,8).replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3');
+  const dayDiff = (a,b) => Math.round((new Date(b) - new Date(a))/86400000);
+  const addDays = (ds,n) => { const d = new Date(+ds.slice(0,4), +ds.slice(5,7)-1, +ds.slice(8)+n); return ymd(d); };
+  async function loadAuto(){
+    if(!anyLinks()){ auto = null; return; }
+    if(!data.proxy){ auto = { ok:false, err:'자동 연결을 준비 중이에요. bnb care에 알려주세요.', byPid:{} }; return; }
+    autoBusy = true; draw();
+    try{
+      const r = await fetch(data.proxy, { method:'POST', credentials:'omit', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({ t: token }) });
+      const j = await r.json();
+      if(!j || !j.ok) throw new Error('read');
+      const got = {}; (j.results||[]).forEach(x=>{ got[x.url] = x; });
+      const to = addDays(today, 60);
+      const byPid = {};
+      props.forEach(p=>{
+        const urls = icalOf(p.id); if(!urls.length) return;
+        const list = []; let bad = 0;
+        urls.forEach(u=>{
+          const f = got[u]; if(!f || !f.ok){ bad++; return; }
+          const air = /airbnb\./i.test(u);
+          (f.events||[]).forEach(ev=>{
+            const st = ymdOf(ev.s), en = ymdOf(ev.e); if(!st || !en || en<=st) return;
+            const sum = String(ev.sum||'');
+            if(air && /not available|blocked/i.test(sum) && !/reserved/i.test(sum)) return; // 에어비앤비에서 그냥 막아둔 날
+            list.push({ s:st, e:en, uc:!air, src:srcOf(u) });
+          });
+        });
+        const seen = {}; const res = [];
+        list.sort((a,b)=> a.s<b.s?-1:a.s>b.s?1:(a.uc?1:-1)).forEach(x=>{ const k = x.s+'|'+x.e; if(!seen[k]){ seen[k]=1; res.push(x); } });
+        const clean = [];
+        res.forEach(x=>{
+          const ds = x.e; if(ds<today || ds>to) return;
+          if(clean.some(c=>c.ds===ds)) return;
+          const same = res.find(y=> y.s===ds);
+          const nx = same || res.filter(y=> y.s>ds).sort((a,b)=> a.s<b.s?-1:1)[0];
+          clean.push({ ds, pri:!!same, next: nx ? nx.s : '', nights: nx ? dayDiff(nx.s, nx.e) : 0, uc: x.uc || !!(same && same.uc), src: (same && same.uc) ? same.src : x.src });
+        });
+        byPid[p.id] = { ok: bad===0, bad, list: clean, res };
+      });
+      auto = { ok:true, err:'', byPid, at:Date.now() };
+    }catch(e){ console.error(e); auto = { ok:false, err:'달력을 읽지 못했어요. 링크가 맞는지 확인해 주세요.', byPid:{} }; }
+    autoBusy = false;
+  }
+
+  function draw(){
+    const rows = schedRows(true); const pend = pending();
+    const pendOn = (ds,pid,type)=> pend.find(r=>r.date===ds && r.pid===pid && r.type===type);
+    // 하나의 목록: 우리 일정(등록됨) + 달력 자동 계산(확인 전) + 직접 요청(확인 중)
+    const map = {};
+    const key = (ds,pid)=> ds+'|'+pid;
+    rows.forEach(r=>{ map[key(r.ds,r.pid)] = { ds:r.ds, pid:r.pid, pri:r.pri, done:r.done, reg:true }; });
+    if(auto && auto.ok) Object.entries(auto.byPid).forEach(([pid, a])=> a.list.forEach(c=>{
+      const k = key(c.ds,pid); const m = map[k] || (map[k] = { ds:c.ds, pid, pri:c.pri, reg:false });
+      m.auto = c; if(!m.reg) m.pri = c.pri;
+    }));
+    pend.filter(r=>r.type==='add' && r.date>=today).forEach(r=>{ const k = key(r.date,r.pid); if(!map[k]) map[k] = { ds:r.date, pid:r.pid, pri:r.pri===true, reg:false, wait:true, pre:r.kind==='pre' }; });
+    const all = Object.values(map).sort((a,b)=> a.ds<b.ds?-1:a.ds>b.ds?1:pname(a.pid).localeCompare(pname(b.pid),'ko'));
+    const list = all.filter(r=> r.ds>=today);
+    const autoOk = pid => !!(auto && auto.ok && auto.byPid[pid] && auto.byPid[pid].ok);
+    const snapTxt = data.snapAt ? (()=>{ const x=new Date(data.snapAt); return (x.getMonth()+1)+'/'+x.getDate()+' '+pad(x.getHours())+':'+pad(x.getMinutes()); })() : '';
+    const recent = reqs().slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,10);
+    const reqTxt = r => (r.type==='add' ? (r.kind==='pre' ? '입실 전 점검' : '청소 추가') : r.type==='cancel' ? '청소 취소' : (r.pri?'당일로 변경':'당일 아님으로 변경'));
+    const stChip = r => r.status==='ok' ? '<span class="chip c-ok">반영됨</span>' : r.status==='no' ? '<span class="chip c-no">반영 안 됨</span>' : '<span class="chip c-wait">확인 중</span>';
+    const nxTxt = c => c.pri ? '<span class="sd">당일 체크인</span>' : (c.next ? '다음 체크인 '+(+c.next.slice(5,7))+'/'+(+c.next.slice(8))+(c.nights?' · '+c.nights+'박':'') : '다음 예약 없음');
+    const linkCount = props.reduce((n,p)=> n + icalOf(p.id).length, 0);
+    const warnsOf = r => {
+      const w = [];
+      if(r.auto && r.reg && r.auto.pri !== r.pri) w.push(r.auto.pri ? '달력에는 당일 체크인이 있어요' : '달력에는 당일 체크인이 없어요');
+      if(r.reg && !r.auto && autoOk(r.pid) && !r.done && r.ds>=today) w.push('달력에 이날 퇴실 예약이 없어요 (취소됐다면 취소 요청해 주세요)');
+      if(r.auto && r.auto.uc) w.push(r.auto.src+' 달력이라 실제 예약인지 확인이 필요해요');
+      return w;
+    };
+    const rowHtml = r => {
+          const cx = r.reg && pendOn(r.ds,r.pid,'cancel');
+          const pc = r.reg && pendOn(r.ds,r.pid,'pri');
+          const chip = cx ? '<span class="chip c-wait">취소 확인 중</span>' : pc ? '<span class="chip c-wait">변경 확인 중</span>'
+            : r.done ? '<span class="chip c-done">청소 완료</span>' : r.reg ? '<span class="chip c-ok">등록됨 ✓</span>'
+            : r.wait ? '<span class="chip c-wait">확인 중</span>' : '<span class="chip c-auto">자동 · 확인 전</span>';
+          const canAct = r.reg && !r.done && !cx && !pc && r.ds>=today;
+          const warns = r.ds>=today ? warnsOf(r) : [];
+          return `<div class="item"><div class="top"><div class="d">${lab(r.ds)} ${props.length>1?esc(pname(r.pid)):''} ${r.pre?'<span class="sd">입실 전 점검</span>':r.pri?'<span class="sd">당일</span>':''}</div>${chip}</div>
+            ${r.auto ? `<div class="note">${nxTxt(r.auto)}</div>` : ''}
+            ${warns.map(w=>`<div class="warn">⚠️ ${esc(w)}</div>`).join('')}
+            ${canAct ? `<div class="acts"><button data-act="pri" data-ds="${r.ds}" data-pid="${esc(r.pid)}" data-v="${r.pri?0:1}">${r.pri?'당일 아님으로 변경':'당일로 변경'}</button><button data-act="cancel" data-ds="${r.ds}" data-pid="${esc(r.pid)}">취소 요청</button></div>` : ''}</div>`;
+        };
+    const occ = {};
+    if(auto && auto.ok) Object.entries(auto.byPid).forEach(([pid, a])=> (a.res||[]).forEach(x=>{ let d = x.s, n = 0; while(d < x.e && n < 62){ (occ[d] = occ[d] || new Set()).add(pid); d = addDays(d,1); n++; } }));
+    const byDay = {}; all.forEach(r=> (byDay[r.ds] = byDay[r.ds] || []).push(r));
+    const shortName = id => { const n = pname(id); const t = n.split(/\s+/); return t.length>1 ? t[t.length-1] : n.slice(0,4); };
+    const kindCls = r => r.done ? 'k-done' : r.reg ? 'k-reg' : r.wait ? 'k-wait' : 'k-auto';
+    function calHtml(){
+      const first = new Date(calY, calM, 1), days = new Date(calY, calM+1, 0).getDate();
+      let cells = ['일','월','화','수','목','금','토'].map((w,i)=>`<div class="cw ${i===0?'sun':i===6?'sat':''}">${w}</div>`).join('');
+      for(let i=0;i<first.getDay();i++) cells += '<div class="cd blank"></div>';
+      for(let d=1; d<=days; d++){
+        const ds = calY+'-'+pad(calM+1)+'-'+pad(d), wd = new Date(calY, calM, d).getDay();
+        const its = byDay[ds] || []; const hasW = its.some(r=> warnsOf(r).length);
+        cells += `<button class="cd ${occ[ds]?'occ':''} ${ds<today?'past':''} ${ds===today?'tdy':''} ${ds===selDay?'sel':''}" data-day="${ds}">
+          <span class="dn ${wd===0?'sun':wd===6?'sat':''}"><span>${d}</span>${hasW?'<span style="color:var(--clay);">⚠</span>':''}</span>
+          ${its.slice(0,2).map(r=>`<span class="cc ${kindCls(r)} ${r.pri?'k-pri':''}">${props.length>1?esc(shortName(r.pid)):(r.pre?'점검':r.pri?'당일':'청소')}</span>`).join('')}
+          ${its.length>2?`<span class="more">+${its.length-2}</span>`:''}</button>`;
+      }
+      const sel = selDay && selDay.slice(0,7)===calY+'-'+pad(calM+1) ? selDay : '';
+      const selIts = sel ? (byDay[sel]||[]) : [];
+      const occTxt = sel && occ[sel] ? [...occ[sel]].map(pname).join(', ') : '';
+      return `<div class="mnav"><button data-mv="-1">◀</button><b>${calY}년 ${calM+1}월</b><button data-mv="1">▶</button></div>
+        <div class="cg">${cells}</div>
+        <div class="lg"><span><i class="sw" style="background:#e3f1ec;border:1px solid var(--line);"></i>손님 있는 밤</span><span><i class="sw" style="background:#d6ece3;"></i>등록됨</span><span><i class="sw" style="background:#e1e9f6;"></i>자동·확인 전</span><span><i class="sw" style="background:var(--amber);"></i>확인 중</span><span><i class="sw" style="background:#eceee8;"></i>완료</span><span><i class="sw" style="box-shadow:inset 0 0 0 1.5px var(--clay);"></i>당일</span></div>
+        ${sel ? `<div class="dayx"><div style="font-weight:700;">${lab(sel)}</div>
+          ${occTxt ? `<div class="note">손님 있는 밤: ${esc(occTxt)}</div>` : ''}
+          ${selIts.length ? selIts.map(rowHtml).join('') : '<div class="tip">이날은 청소가 없어요.</div>'}
+          ${sel>=today ? `<button class="small-btn" data-req-day="${sel}" style="margin-top:8px;">＋ 이 날 청소 요청하기</button>` : ''}</div>` : ''}`;
+    }
+
+    app.innerHTML = `
+      <h1>${esc(data.name||'')} 대표님 청소 일정</h1>
+      <p class="sub">${anyLinks() ? '예약 달력을 읽어서 <b>청소 일정을 자동으로 계산</b>해요. bnb care에서 확인하면 "등록됨"으로 바뀌어요.' : '예약 달력 링크를 연결하시면 <b>청소 일정이 자동으로</b> 잡혀요.'}</p>
+
+      <div class="card">
+        <h2>📅 청소 일정</h2>
+        <div class="vt"><button data-view="cal" class="${view==='cal'?'on':''}">📅 달력</button><button data-view="list" class="${view==='list'?'on':''}">☰ 목록</button></div>
+        ${autoBusy ? '<div class="tip">예약 달력 읽는 중…</div>' : ''}
+        ${auto && !auto.ok ? `<div class="warn">${esc(auto.err)}</div>` : ''}
+        ${view==='cal' ? calHtml() : (list.length ? list.map(rowHtml).join('') : '<div class="tip">예정된 청소가 없어요.</div>')}
+        <div class="tip" style="margin-top:8px;">${snapTxt ? 'bnb care 일정 ' + snapTxt + ' 기준' : ''}${auto && auto.ok && auto.at ? (snapTxt?' · ':'')+'달력 '+pad(new Date(auto.at).getHours())+':'+pad(new Date(auto.at).getMinutes())+' 확인' : ''}${anyLinks() ? ' <button class="small-btn" id="re_auto" style="padding:3px 9px;font-size:12px;margin-left:4px;">다시 읽기</button>' : ''}</div>
+      </div>
+
+      <div class="card">
+        <details ${anyLinks()?'':'open'}>
+          <summary>🔗 예약 달력 연결 ${linkCount?'<span class="chip c-ok" style="margin-left:6px;">'+linkCount+'개 연결됨</span>':''}</summary>
+          <div class="tip" style="margin:8px 0;">에어비앤비·부킹닷컴·김치 같은 예약 사이트의 <b>'달력 내보내기' 링크</b>를 붙여넣어 주세요. 예약 날짜만 읽고, 손님 정보는 읽지 않아요.<br>
+          · 에어비앤비: 호스팅 → 숙소 → 달력(예약 가능 여부) → 달력 동기화 → <b>달력 내보내기</b> → 링크 복사<br>
+          · 다른 사이트도 '달력 동기화 / 캘린더 내보내기 / iCal' 메뉴에 있어요. (메뉴 이름은 조금 다를 수 있어요)<br>
+          · 여러 사이트에 올리셨으면 사이트마다 하나씩 넣어주세요.</div>
+          ${props.map(p=>`<div style="margin-top:10px;"><div style="font-weight:700;">${esc(p.name)}</div>
+            ${icalOf(p.id).map((u,i)=>`<div class="lk"><span class="u">${maskUrl(u)}</span>${auto && auto.ok && auto.byPid[p.id] && !auto.byPid[p.id].ok ? '<span class="warn">못 읽음</span>' : ''}<button data-lk-del="${esc(p.id)}" data-i="${i}">삭제</button></div>`).join('')}
+            <div style="display:flex;gap:6px;margin-top:6px;"><input class="url" data-lk-in="${esc(p.id)}" placeholder="https://… 링크 붙여넣기" inputmode="url" autocomplete="off"><button class="small-btn" data-lk-add="${esc(p.id)}">추가</button></div></div>`).join('')}
+          <div class="tip" style="margin-top:8px;">달력은 사이트 사정에 따라 몇 시간 늦게 바뀔 수 있어요.</div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details id="reqbox" ${(!anyLinks()||reqOpen)?'open':''}>
+          <summary>➕ 달력에 없는 청소 요청하기</summary>
+          <div class="tip" style="margin-top:6px;">전화·직접 예약처럼 달력에 안 잡히는 청소나, 인원·요청사항을 알려주실 때 써 주세요.</div>
+          ${props.length>1 ? `<label class="f">숙소</label><select id="f_pid">${props.map(p=>`<option value="${esc(p.id)}" ${p.id===form.pid?'selected':''}>${esc(p.name)}</option>`).join('')}</select>` : `<div style="font-weight:700;margin-top:8px;">${esc(props[0].name)}</div>`}
+          <label class="f">요청 종류</label>
+          <div class="seg">
+            <button data-kind="clean" class="${form.kind==='clean'?'on':''}">퇴실 후 청소</button>
+            <button data-kind="pre" class="${form.kind==='pre'?'on':''}">입실 전 점검<br><small>빈 방이었을 때</small></button>
+          </div>
+          <label class="f">${form.kind==='pre' ? '점검 날짜 (손님 입실하는 날)' : '청소 날짜 (손님 퇴실하는 날)'}</label>
+          <input type="date" id="f_date" min="${today}" value="${esc(form.date)}">
+          ${form.kind==='pre' ? '<div class="tip" style="margin-top:4px;">손님이 들어오시기 전에 방 상태를 한 번 더 확인해 드려요.</div>' : `<label class="f">다음 손님 체크인</label>
+          <div class="seg">
+            <button data-pri="1" class="${form.pri===true?'on hot':''}">그날 체크인<br><small>당일</small></button>
+            <button data-pri="0" class="${form.pri===false?'on':''}">다음날 이후</button>
+            <button data-pri="-" class="${form.pri==='?'?'on':''}">아직 몰라요</button>
+          </div>`}
+          <label class="f">다음 손님 인원 (선택)</label>
+          <input type="number" id="f_guests" min="1" max="30" inputmode="numeric" placeholder="예: 4" value="${esc(form.guests)}">
+          <label class="f">요청사항 (선택)</label>
+          <textarea id="f_note" maxlength="${MAX_NOTE}" placeholder="예: 수건 16개, 아기 욕조 꺼내주세요">${esc(form.note)}</textarea>
+          <div class="tip">🔒 현관·숙소 비밀번호는 여기에 적지 말아주세요. 카톡으로 따로 알려주세요.</div>
+          <button class="btn" id="f_send" ${busy?'disabled':''}>요청 보내기</button>
+        </details>
+        ${flash.text?`<div class="msg ${flash.cls}">${esc(flash.text)}</div>`:''}
+      </div>
+      ${recent.length ? `<div class="card"><h2>📝 최근 요청</h2>${recent.map(r=>`<div class="item"><div class="top"><div class="d">${lab(r.date)} ${props.length>1?esc(pname(r.pid)):''} · ${reqTxt(r)}${r.type==='add'&&r.pri===true&&r.kind!=='pre'?' <span class="sd">당일</span>':''}</div>${stChip(r)}</div>${r.guests?`<div class="note">다음 손님 ${esc(r.guests)}명</div>`:''}${r.note?`<div class="note">${esc(r.note)}</div>`:''}${r.reply?`<div class="note" style="color:var(--clay);">bnb care: ${esc(r.reply)}</div>`:''}</div>`).join('')}</div>` : ''}
+      <div class="tip" style="text-align:center;">오늘·내일 급한 변경은 <b>카톡으로도 꼭</b> 알려주세요 🙏<br>📱 홈 화면에 추가해 두시면 다음부터 바로 열 수 있어요.</div>`;
+    bind();
+  }
+  function keepForm(){
+    const g = id => document.getElementById(id);
+    if(g('f_pid')) form.pid = g('f_pid').value;
+    if(g('f_date')) form.date = g('f_date').value;
+    if(g('f_guests')) form.guests = g('f_guests').value.trim();
+    if(g('f_note')) form.note = g('f_note').value;
+  }
+  async function push(req){
+    busy = true; draw();
+    try{
+      await reload();
+      let arr = reqs().slice();
+      arr.push(req);
+      if(arr.length > 60){ const keep = arr.filter(r=>r.status==='new'); const old = arr.filter(r=>r.status!=='new').sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0, Math.max(0, 60-keep.length)); arr = old.concat(keep); }
+      await fsM.updateDoc(ref, { reqs: arr, updatedAt: Date.now() });
+      data.reqs = arr; busy = false; return true;
+    }catch(e){ console.error(e); busy = false; flash = { cls:'err', text:'보내지 못했어요. 다시 눌러주세요.' }; draw(); return false; }
+  }
+  async function saveLinks(next){
+    try{ await fsM.updateDoc(ref, { ical: next, updatedAt: Date.now() }); data.ical = next; return true; }
+    catch(e){ console.error(e); alert('저장하지 못했어요. 다시 눌러주세요.'); return false; }
+  }
+  const rid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  function bind(){
+    app.querySelectorAll('[data-pri]').forEach(b=> b.onclick = ()=>{ keepForm(); const v = b.dataset.pri; form.pri = v==='1' ? true : v==='0' ? false : '?'; reqOpen = true; draw(); });
+    app.querySelectorAll('[data-kind]').forEach(b=> b.onclick = ()=>{ keepForm(); form.kind = b.dataset.kind; reqOpen = true; draw(); });
+    app.querySelectorAll('[data-view]').forEach(b=> b.onclick = ()=>{ keepForm(); view = b.dataset.view; try{ localStorage.setItem('host:view', view); }catch(e){} draw(); });
+    app.querySelectorAll('[data-mv]').forEach(b=> b.onclick = ()=>{ keepForm(); calM += +b.dataset.mv; if(calM<0){ calM=11; calY--; } if(calM>11){ calM=0; calY++; } draw(); });
+    app.querySelectorAll('[data-day]').forEach(b=> b.onclick = ()=>{ keepForm(); selDay = b.dataset.day; draw(); });
+    app.querySelectorAll('[data-req-day]').forEach(b=> b.onclick = ()=>{ keepForm(); form.date = b.dataset.reqDay; reqOpen = true; draw(); const el = document.getElementById('reqbox'); if(el) el.scrollIntoView({ behavior:'smooth', block:'start' }); });
+    const re = document.getElementById('re_auto'); if(re) re.onclick = async ()=>{ keepForm(); await loadAuto(); draw(); };
+    app.querySelectorAll('[data-lk-add]').forEach(b=> b.onclick = async ()=>{
+      keepForm();
+      const pid = b.dataset.lkAdd; const inp = app.querySelector('[data-lk-in="'+pid+'"]');
+      let u = String(inp && inp.value || '').trim().replace(/^webcal:\/\//i,'https://');
+      if(!/^https:\/\/\S+$/i.test(u)){ alert('https:// 로 시작하는 달력 링크를 붙여넣어 주세요.'); return; }
+      if(/\.ics(\?|$)|ical|calendar|export|feed/i.test(u) === false && !confirm('달력 링크가 맞나요? (보통 .ics 나 ical 이 들어 있어요)\n그래도 추가할까요?')) return;
+      const cur = icalOf(pid); if(cur.includes(u)){ alert('이미 등록된 링크예요.'); return; }
+      if(cur.length >= 5){ alert('숙소마다 링크는 5개까지 넣을 수 있어요.'); return; }
+      const next = { ...(data.ical||{}), [pid]: cur.concat([u]) };
+      b.disabled = true; b.textContent = '저장 중…';
+      if(await saveLinks(next)){ await loadAuto(); }
+      draw();
+    });
+    app.querySelectorAll('[data-lk-del]').forEach(b=> b.onclick = async ()=>{
+      keepForm();
+      const pid = b.dataset.lkDel, i = +b.dataset.i;
+      if(!confirm('이 달력 연결을 삭제할까요?')) return;
+      const cur = icalOf(pid).filter((_,j)=> j!==i);
+      const next = { ...(data.ical||{}) }; if(cur.length) next[pid] = cur; else delete next[pid];
+      if(await saveLinks(next)){ await loadAuto(); }
+      draw();
+    });
+    const send = document.getElementById('f_send');
+    if(send) send.onclick = async ()=>{
+      keepForm();
+      if(!form.date){ flash = { cls:'err', text:'청소 날짜를 골라주세요.' }; draw(); return; }
+      if(form.date < today){ flash = { cls:'err', text:'지난 날짜는 요청할 수 없어요.' }; draw(); return; }
+      if(form.kind!=='pre' && form.pri===null){ flash = { cls:'err', text:'다음 손님 체크인을 골라주세요.' }; draw(); return; }
+      if(PW_RE.test(form.note)){ flash = { cls:'err', text:'비밀번호는 적지 말아주세요. 카톡으로 따로 알려주세요.' }; draw(); return; }
+      if(schedRows().some(r=>r.ds===form.date && r.pid===form.pid)){ flash = { cls:'err', text:'그날은 이미 청소가 등록돼 있어요.' }; draw(); return; }
+      const g = parseInt(form.guests,10);
+      const ok = await push({ id:rid(), type:'add', ...(form.kind==='pre'?{kind:'pre'}:{}), pid:form.pid, date:form.date, pri: form.kind==='pre' ? true : (form.pri==='?' ? null : form.pri), guests: (g>0&&g<=30)?g:'', note:String(form.note||'').trim().slice(0,MAX_NOTE), ts:Date.now(), status:'new' });
+      if(ok){ const d = form.date; Object.assign(form, { kind:'clean', date:'', pri:null, guests:'', note:'' }); flash = { cls:'ok', text:lab(d)+' 요청을 보냈어요. 확인되면 "등록됨"으로 바뀌어요.' }; draw(); }
+    };
+    app.querySelectorAll('[data-act]').forEach(b=> b.onclick = async ()=>{
+      keepForm();
+      const ds = b.dataset.ds, pid = b.dataset.pid, act = b.dataset.act;
+      if(act==='cancel' && !confirm(lab(ds)+' '+pname(pid)+' 청소를 취소 요청할까요?')) return;
+      const ok = await push(act==='cancel' ? { id:rid(), type:'cancel', pid, date:ds, ts:Date.now(), status:'new' } : { id:rid(), type:'pri', pid, date:ds, pri: b.dataset.v==='1', ts:Date.now(), status:'new' });
+      if(ok){ flash = { cls:'ok', text:'요청을 보냈어요. 확인되면 반영돼요.' }; draw(); }
+    });
+  }
+  draw();
+  if(anyLinks()){ await loadAuto(); draw(); }
+}
+</script>
+</body>
+</html>
